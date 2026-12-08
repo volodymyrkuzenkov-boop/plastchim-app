@@ -2,14 +2,19 @@
 
 import { useMemo } from "react"
 
+import { useAuth } from "@/lib/auth/session"
 import { chatAccess, projectRole } from "@/lib/chat/permissions"
-import { useChatStore, useSession } from "@/lib/chat/store"
+import { useChatStore } from "@/lib/chat/store"
 import type { Chat, Project } from "@/lib/chat/types"
 
+/** id поточного користувача (з сесії). */
+export function useUserId() {
+  return useAuth((s) => s.user?.id ?? "")
+}
+
+/** Поточний користувач (з сесії; ПІБ і відділ — з AD). */
 export function useMe() {
-  const userId = useSession((s) => s.userId)
-  const users = useChatStore((s) => s.users)
-  return users.find((u) => u.id === userId) ?? users[0]
+  return useAuth((s) => s.user) ?? undefined
 }
 
 export function useUser(id: string) {
@@ -20,7 +25,7 @@ const byRecent = (a: Chat, b: Chat) => b.updatedAt - a.updatedAt
 
 /** Чати, які бачить поточний користувач, розкладені по розділах. */
 export function useChatTree() {
-  const userId = useSession((s) => s.userId)
+  const userId = useUserId()
   const chats = useChatStore((s) => s.chats)
   const projects = useChatStore((s) => s.projects)
 
@@ -53,7 +58,7 @@ export function useChatTree() {
 }
 
 export function useChatWithAccess(chatId: string) {
-  const userId = useSession((s) => s.userId)
+  const userId = useUserId()
   const chat = useChatStore((s) => s.chats.find((c) => c.id === chatId))
   const projects = useChatStore((s) => s.projects)
   const access = chat ? chatAccess({ projects }, chat, userId) : null

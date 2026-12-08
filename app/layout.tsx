@@ -2,9 +2,6 @@ import type { Metadata } from "next";
 import { Inter, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
-import { AppSidebar } from "@/components/app-sidebar";
-import { SiteHeader } from "@/components/site-header";
-import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const inter = Inter({
@@ -22,22 +19,16 @@ export const metadata: Metadata = {
   description: "Корпоративний портал: менеджмент, чат-бот, звіти",
 };
 
+// Сайдбар і перевірка входу — у app/(portal)/layout.tsx; сторінка входу — app/login.
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="uk"
       className={`${inter.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full">
-        <TooltipProvider>
-          <SidebarProvider>
-            <AppSidebar />
-            <SidebarInset>
-              <SiteHeader />
-              <div className="flex flex-1 flex-col">{children}</div>
-            </SidebarInset>
-          </SidebarProvider>
-        </TooltipProvider>
+      {/* suppressHydrationWarning: розширення браузера (напр. ColorZilla — cz-shortcut-listen) дописують атрибути в body до гідрації */}
+      <body className="min-h-full" suppressHydrationWarning>
+        <TooltipProvider>{children}</TooltipProvider>
       </body>
     </html>
   );

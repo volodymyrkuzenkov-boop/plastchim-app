@@ -20,11 +20,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { projectRole } from "@/lib/chat/permissions"
-import { chatActions, useSession } from "@/lib/chat/store"
+import { chatActions } from "@/lib/chat/store"
 import type { Chat, Project } from "@/lib/chat/types"
 
 import { AccessDialog } from "./access-dialog"
 import { ChatItem } from "./chat-item"
+import { useUserId } from "./hooks"
 import { NameDialog } from "./name-dialog"
 
 export function ProjectGroup({
@@ -37,7 +38,7 @@ export function ProjectGroup({
   activeChatId: string | null
 }) {
   const router = useRouter()
-  const userId = useSession((s) => s.userId)
+  const userId = useUserId()
   const role = projectRole(project, userId)
   const isOwner = role === "owner"
   const canAddChat = role === "owner" || role === "editor"

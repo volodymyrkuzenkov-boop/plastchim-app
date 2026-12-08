@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { Check, ChevronsUpDown, FolderPlus, Plus, RotateCcw } from "lucide-react"
+import { ChevronsUpDown, FolderPlus, LogOut, Plus } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -14,7 +14,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { chatActions, transport, useChatStore, useSession } from "@/lib/chat/store"
+import { auth } from "@/lib/auth/session"
+import { chatActions, useChatStore } from "@/lib/chat/store"
 
 import { ChatItem } from "./chat-item"
 import { useChatTree, useMe } from "./hooks"
@@ -114,7 +115,7 @@ export function ChatSidebar() {
         )}
       </div>
 
-      <UserSwitcher />
+      <UserPanel />
 
       <NameDialog
         open={projectOpen}
@@ -127,21 +128,15 @@ export function ChatSidebar() {
   )
 }
 
-/** Демо: перемикання користувача у вкладці, доки немає авторизації. */
-function UserSwitcher() {
+/** Поточний користувач, стан з'єднання з сервером і вихід. */
+function UserPanel() {
   const me = useMe()
-  const users = useChatStore((s) => s.users)
-  const setUserId = useSession((s) => s.setUserId)
-  const reset = useChatStore((s) => s.reset)
   const status = useChatStore((s) => s.status)
   const error = useChatStore((s) => s.error)
   const setError = useChatStore((s) => s.setError)
   const router = useRouter()
 
-  const statusLabel =
-    transport.mode === "demo"
-      ? transport.kind
-      : { online: "Сервер: онлайн", connecting: "Підключення…", offline: "Сервер: офлайн" }[status]
+  const statusLabel = { online: "Сервер: онлайн", connecting: "Підключення…", offline: "Сервер: офлайн" }[status]
   const statusColor = {
     online: "bg-emerald-500",
     connecting: "bg-amber-500",
@@ -173,36 +168,22 @@ function UserSwitcher() {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" side="top" className="w-64">
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Демо: увійти як</DropdownMenuLabel>
-            {users.map((u) => (
-              <DropdownMenuItem
-                key={u.id}
-                onClick={() => {
-                  setUserId(u.id)
-                  router.push("/chat")
-                }}
-              >
-                <UserAvatar user={u} className="size-6" />
-                <span className="truncate">{u.name}</span>
-                {u.id === me?.id && <Check className="ml-auto" />}
-              </DropdownMenuItem>
-            ))}
+            <DropdownMenuLabel>
+              <p className="truncate">{me?.name}</p>
+              <p className="text-muted-foreground truncate text-xs font-normal">
+                {[me?.id, me?.department].filter(Boolean).join(" · ")}
+              </p>
+            </DropdownMenuLabel>
           </DropdownMenuGroup>
-          {transport.mode === "demo" && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={() => {
-                  if (confirm("Скинути всі демо-дані до початкових?")) {
-                    reset()
-                    router.push("/chat")
-                  }
-                }}
-              >
-                <RotateCcw /> Скинути демо-дані
-              </DropdownMenuItem>
-            </>
-          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={async () => {
+              await auth.logout()
+              router.replace("/login")
+            }}
+          >
+            <LogOut /> Вийти
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

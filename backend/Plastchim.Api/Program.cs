@@ -1,7 +1,7 @@
 ﻿using Anthropic;
-using Microsoft.AspNetCore.Authentication;
-using Plastchim.Api.Assistant;
 using Microsoft.EntityFrameworkCore;
+using Plastchim.Api;
+using Plastchim.Api.Assistant;
 using Plastchim.Api.Auth;
 using Plastchim.Api.Chat;
 using Plastchim.Api.Data;
@@ -26,14 +26,20 @@ builder.Services.AddSingleton(_ => new AnthropicClient());
 builder.Services.AddScoped<ModelRouter>();
 builder.Services.AddScoped<ClaudeChat>();
 
-// Автентифікація: зараз демо (userId у query). Пізніше — Windows/AD або JWT.
-builder.Services.AddAuthentication(DemoUserAuthHandler.SchemeName)
-    .AddScheme<AuthenticationSchemeOptions, DemoUserAuthHandler>(DemoUserAuthHandler.SchemeName, null);
+// Автентифікація: корпоративний логін/пароль (AD через LDAP) → JWT у HttpOnly-cookie або Bearer.
+builder.Services.Configure<LdapOptions>(builder.Configuration.GetSection("Ldap"));
+builder.Services.AddSingleton<LdapAuthenticator>();
+builder.Services.AddJwtAuth(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization();
+
+// OpenAPI-документ (/openapi/v1.json) + Swagger UI (/swagger) — лише в Development.
+builder.Services.AddApiDocs();
 
 builder.Services.AddSignalR()
     .AddJsonProtocol(o => o.PayloadSerializerOptions.AllowOutOfOrderMetadataProperties = true);
 
+// CORS потрібен лише при прямих запитах з браузера на бекенд. Фронтенд ходить через проксі Next.js
+// (той самий сайт), тому cookie працює і на телефоні (Safari блокує cookie між різними сайтами).
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(origins)
@@ -48,15 +54,16 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
     // Для старту — EnsureCreated. Перед SQL Server перейти на міграції (dotnet ef migrations).
     db.Database.EnsureCreated();
-    Seed.Run(db);
 }
 
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+if (app.Environment.IsDevelopment()) app.MapApiDocs();
+
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).WithTags("Service");
+app.MapAuthEndpoints();
 app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();
-

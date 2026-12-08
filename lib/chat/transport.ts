@@ -1,4 +1,5 @@
 import {
+  HttpError,
   HubConnectionBuilder,
   LogLevel,
   type HubConnection,
@@ -13,45 +14,22 @@ export type ConnectCallbacks = {
   onSnapshot: (data: ChatData) => void
   onStatus: (status: SyncStatus) => void
   onError: (message: string) => void
+  /** Сервер відповів 401 — токен прострочений. */
+  onUnauthorized: () => void
 }
 
 /**
- * Канал синхронізації подій між клієнтами.
- *  - "server": SignalR-хаб (.NET). Сервер перевіряє права, зберігає в БД і розсилає.
- *  - "demo":   BroadcastChannel — лише між вкладками одного браузера, дані в localStorage.
+ * Синхронізація через SignalR-хаб (.NET): сервер перевіряє права, зберігає в БД і розсилає.
+ * Хаб доступний на тому ж сайті (/hubs → бекенд), користувача сервер бере з HttpOnly-cookie.
  */
 export interface SyncTransport {
-  readonly kind: string
-  readonly mode: "demo" | "server"
   publish(event: ChatEvent): void
   subscribe(handler: (event: ChatEvent) => void): () => void
-  /** Лише для "server": підключитись від імені користувача. Повертає функцію відключення. */
-  connect(userId: string, cb: ConnectCallbacks): () => void
+  /** Підключитись від імені користувача з cookie. Повертає функцію відключення. */
+  connect(cb: ConnectCallbacks): () => void
 }
 
-export function createBroadcastTransport(): SyncTransport {
-  const channel =
-    typeof window !== "undefined" && "BroadcastChannel" in window
-      ? new BroadcastChannel("plastchim-chat")
-      : null
-
-  return {
-    kind: "BroadcastChannel (демо)",
-    mode: "demo",
-    publish(event) {
-      channel?.postMessage(event)
-    },
-    subscribe(handler) {
-      if (!channel) return () => {}
-      const listener = (e: MessageEvent<ChatEvent>) => handler(e.data)
-      channel.addEventListener("message", listener)
-      return () => channel.removeEventListener("message", listener)
-    },
-    connect() {
-      return () => {}
-    },
-  }
-}
+const HUB_PATH = "/hubs/chat"
 
 export function createSignalRTransport(hubUrl: string): SyncTransport {
   const handlers = new Set<(event: ChatEvent) => void>()
@@ -68,9 +46,6 @@ export function createSignalRTransport(hubUrl: string): SyncTransport {
   }
 
   return {
-    kind: "SignalR",
-    mode: "server",
-
     publish(event) {
       const conn = connection
       if (!conn) return
@@ -86,11 +61,10 @@ export function createSignalRTransport(hubUrl: string): SyncTransport {
       return () => handlers.delete(handler)
     },
 
-    connect(userId, cb) {
+    connect(cb) {
       callbacks = cb
-      // ДЕМО-АВТОРИЗАЦІЯ: userId у query. Пізніше — токен / Windows-авторизація.
       const conn = new HubConnectionBuilder()
-        .withUrl(`${hubUrl}?userId=${encodeURIComponent(userId)}`)
+        .withUrl(hubUrl)
         .withAutomaticReconnect()
         .configureLogging(LogLevel.Warning)
         .build()
@@ -117,7 +91,8 @@ export function createSignalRTransport(hubUrl: string): SyncTransport {
         .catch((err) => {
           if (conn !== connection) return
           cb.onStatus("offline")
-          cb.onError(`Не вдалося підключитися до сервера: ${errorText(err)}`)
+          if (err instanceof HttpError && err.statusCode === 401) cb.onUnauthorized()
+          else cb.onError(`Не вдалося підключитися до сервера: ${errorText(err)}`)
         })
 
       return () => {
@@ -134,8 +109,4 @@ function errorText(err: unknown) {
   return text.split("HubException: ").pop() ?? text
 }
 
-const HUB_URL = process.env.NEXT_PUBLIC_CHAT_HUB_URL
-
-export const transport: SyncTransport = HUB_URL
-  ? createSignalRTransport(HUB_URL)
-  : createBroadcastTransport()
+export const transport: SyncTransport = createSignalRTransport(HUB_PATH)

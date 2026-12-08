@@ -8,7 +8,7 @@ namespace Plastchim.Api.Chat;
 ///  Клієнт → сервер: GetSnapshot(), Publish(event)
 ///  Сервер → клієнт: "event" (ChatEvent), "resync" (перезавантажити дані)
 /// </summary>
-[Authorize] // хто саме — визначає схема автентифікації (див. Auth/DemoUserAuth.cs)
+[Authorize] // JWT з cookie або Bearer (див. Auth/JwtAuth.cs); Context.UserIdentifier = claim "sub"
 public class ChatHub(ChatService chats, ChatBroadcaster broadcaster, AssistantQueue assistant) : Hub
 {
     public static string UserGroup(string userId) => $"user:{userId}";

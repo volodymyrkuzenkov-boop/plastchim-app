@@ -1,36 +1,36 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Plastchim Portal
 
-## Getting Started
+Корпоративний портал: Next.js (фронтенд, корінь репозиторію) + ASP.NET Core (`backend/Plastchim.Api`).
 
-First, run the development server:
+## Запуск локально
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+1. Бекенд (`http://localhost:5100`):
+   ```powershell
+   dotnet run --project backend\Plastchim.Api
+   ```
+   Swagger UI (лише Development): http://localhost:5100/swagger
+2. Фронтенд (`http://localhost:3000`):
+   ```powershell
+   npm install
+   npm run dev
+   ```
+   Браузер працює тільки з адресою фронтенду: Next.js проксує `/api` і `/hubs` на бекенд
+   (`API_URL` у `.env.local`, див. `.env.example`). ⚠️ `API_URL` підставляється під час `next build`.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Вхід
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- Корпоративний логін і пароль (як у Windows). Бекенд перевіряє їх у AD через LDAP bind
+  до домену `Ldap:Domain` (за замовчуванням `CHEMOSVIT`), бере ПІБ і відділ з AD.
+  Користувач з'являється в БД при першому вході.
+- Сесія — JWT у HttpOnly-cookie `plastchim_auth` (JavaScript його не бачить; працює й у браузері телефона,
+  бо cookie належить сайту фронтенду). Для Swagger / мобільного застосунку —
+  `POST /api/auth/login` з `"returnToken": true` і заголовок `Authorization: Bearer <токен>`.
+- Ключ підпису JWT **не в git**: змінна середовища `Jwt__Key` (≥ 32 символи) або
+  `dotnet user-secrets set Jwt:Key <ключ> --project backend\Plastchim.Api`.
+  Без ключа в Development береться тимчасовий (після перезапуску бекенду треба увійти знову);
+  у Production бекенд без ключа не стартує.
+- У проді — HTTPS (cookie отримує прапорець `Secure`; примусово — `Jwt:SecureCookie: true`).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Асистент
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Ключ Claude — змінна середовища `ANTHROPIC_API_KEY`. Без нього асистент відповідає заглушкою.

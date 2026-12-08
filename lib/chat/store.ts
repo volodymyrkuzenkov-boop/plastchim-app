@@ -1,88 +1,56 @@
 "use client"
 
 import { create } from "zustand"
-import { createJSONStorage, persist } from "zustand/middleware"
+
+import { currentUserId } from "@/lib/auth/session"
 
 import { applyEvent, type ChatEvent } from "./events"
-import { seedData } from "./seed"
 import { transport, type SyncStatus } from "./transport"
-import { DEFAULT_MODEL, modelLabel, type AccessRole, type ChatData, type Message } from "./types"
+import { DEFAULT_MODEL, type AccessRole, type ChatData, type Message } from "./types"
 
 export { transport }
 
-const isServer = transport.mode === "server"
 const emptyData: ChatData = { users: [], projects: [], chats: [], messages: [] }
 
-/* ---------- Дані ---------- */
+/* ---------- Дані (джерело правди — БД на сервері; у браузері нічого не зберігаємо) ---------- */
 
 type DataState = ChatData & {
-  /** server: дані з сервера вже отримані. demo: завжди true. */
+  /** Дані з сервера вже отримані. */
   loaded: boolean
   status: SyncStatus
   error: string | null
   /** Локальна зміна: застосувати одразу (оптимістично) й надіслати. */
   dispatch: (event: ChatEvent) => void
-  /** Подія від сервера / іншої вкладки: лише застосувати. */
+  /** Подія від сервера: лише застосувати. */
   receive: (event: ChatEvent) => void
   setSnapshot: (data: ChatData) => void
   setStatus: (status: SyncStatus) => void
   setError: (error: string | null) => void
-  reset: () => void
 }
 
 function pickData(s: ChatData): ChatData {
   return { users: s.users, projects: s.projects, chats: s.chats, messages: s.messages }
 }
 
-export const useChatStore = create<DataState>()(
-  persist<DataState, [], [], Partial<ChatData>>(
-    (set) => ({
-      ...(isServer ? emptyData : seedData),
-      loaded: !isServer,
-      status: isServer ? "connecting" : "online",
-      error: null,
-      dispatch: (event) => {
-        set((s) => applyEvent(pickData(s), event))
-        transport.publish(event)
-      },
-      receive: (event) => set((s) => applyEvent(pickData(s), event)),
-      setSnapshot: (data) => set({ ...data, loaded: true }),
-      setStatus: (status) => set({ status }),
-      setError: (error) => set({ error }),
-      reset: () => set(seedData),
-    }),
-    {
-      name: "plastchim-chat-data",
-      // v2: нові id моделей ("auto", "claude-…") — старі демо-дані замінюємо початковими.
-      version: 2,
-      migrate: () => (isServer ? {} : seedData),
-      storage: createJSONStorage(() => localStorage),
-      // З сервером джерело правди — БД; у браузері нічого не зберігаємо.
-      partialize: (s) => (isServer ? {} : pickData(s)),
-      skipHydration: true,
-    }
-  )
-)
-
-/* ---------- Сесія вкладки: хто «залогінений» (демо, до появи авторизації) ---------- */
-
-type SessionState = { userId: string; setUserId: (id: string) => void }
-
-export const useSession = create<SessionState>()(
-  persist(
-    (set) => ({ userId: "u1", setUserId: (userId) => set({ userId }) }),
-    {
-      name: "plastchim-chat-session",
-      storage: createJSONStorage(() => sessionStorage),
-      skipHydration: true,
-    }
-  )
-)
+export const useChatStore = create<DataState>()((set) => ({
+  ...emptyData,
+  loaded: false,
+  status: "connecting",
+  error: null,
+  dispatch: (event) => {
+    set((s) => applyEvent(pickData(s), event))
+    transport.publish(event)
+  },
+  receive: (event) => set((s) => applyEvent(pickData(s), event)),
+  setSnapshot: (data) => set({ ...data, loaded: true }),
+  setStatus: (status) => set({ status }),
+  setError: (error) => set({ error }),
+}))
 
 /* ---------- Дії ---------- */
 
 const id = () => crypto.randomUUID()
-const me = () => useSession.getState().userId
+const me = currentUserId
 const dispatch = (e: ChatEvent) => useChatStore.getState().dispatch(e)
 
 export const chatActions = {
@@ -123,29 +91,7 @@ export const chatActions = {
       dispatch({ type: "chat/renamed", chatId, title: text.slice(0, 48) })
     }
 
-    // З сервером модель обирає й викликає бекенд. У демо — локальна заглушка
-    // зі спрощеним «Авто»: короткий запит → Haiku, інакше → Sonnet.
-    if (isServer) return
-    const model =
-      chat.model !== "auto"
-        ? chat.model
-        : text.trim().length <= 25
-          ? "claude-haiku-5-5"
-          : "claude-sonnet-5-5"
-    setTimeout(() => {
-      dispatch({
-        type: "message/added",
-        message: {
-          id: id(),
-          chatId,
-          role: "assistant",
-          authorId: userMsg.authorId,
-          model,
-          text: `Демо-відповідь від ${modelLabel(model)}. Сервер моделей не підключений.`,
-          createdAt: Date.now(),
-        },
-      })
-    }, 700)
+    // Модель обирає й викликає бекенд (ModelRouter); відповідь прийде подією від сервера.
   },
 
   rename: (chatId: string, title: string) =>
