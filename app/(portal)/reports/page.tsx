@@ -1,15 +1,5 @@
-import { PlaceholderSection } from "@/components/placeholder-section"
+import { OlapReport } from "./_components/olap-report"
 
 export default function ReportsPage() {
-  return (
-    <PlaceholderSection
-      title="Звіти"
-      description="Аналітика з OLAP-кубів"
-      blocks={[
-        { title: "Виробництво", text: "Випуск плівки за період" },
-        { title: "Продажі", text: "Відвантаження по клієнтах" },
-        { title: "Якість", text: "Брак і відхилення" },
-      ]}
-    />
-  )
+  return <OlapReport />
 }

@@ -48,7 +48,7 @@ function LoginForm() {
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          placeholder="ivanov"
+          placeholder="a12345"
           value={login}
           onChange={(e) => setLogin(e.target.value)}
           required
@@ -62,6 +62,7 @@ function LoginForm() {
           name="password"
           type="password"
           autoComplete="current-password"
+          placeholder="Пароль"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
