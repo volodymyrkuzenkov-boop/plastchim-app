@@ -33,8 +33,11 @@ builder.Services.AddSingleton<LdapAuthenticator>();
 builder.Services.AddJwtAuth(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization();
 
-// OLAP (SSAS) для звітів: вхід — Windows-обліковий запис процесу, сервери — з білого списку в appsettings.
-builder.Services.Configure<OlapOptions>(builder.Configuration.GetSection("Olap"));
+// OLAP (SSAS) для звітів: вхід — Windows-обліковий запис процесу; сервер, база й обов'язкові фільтри — з appsettings.
+builder.Services.AddOptions<OlapOptions>()
+    .Bind(builder.Configuration.GetSection(OlapOptions.Section))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<OlapService>();
 

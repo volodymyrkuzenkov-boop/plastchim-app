@@ -2,26 +2,23 @@ using Microsoft.AnalysisServices.AdomdClient;
 
 namespace Plastchim.Api.Olap;
 
-/// <summary>API для звітів з OLAP-кубів (SSAS). Усе — лише для користувачів, що увійшли.</summary>
+/// <summary>API для звітів з OLAP-кубів (SSAS). Усе — лише для користувачів, що увійшли. Сервер і база — з конфігу.</summary>
 public static class OlapEndpoints
 {
     public static void MapOlapEndpoints(this IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/api/olap").RequireAuthorization().WithTags("OLAP");
+        RouteGroupBuilder g = app.MapGroup("/api/olap").RequireAuthorization().WithTags("OLAP");
 
         g.MapGet("/config", (OlapService olap) => Results.Ok(olap.GetConfig()));
 
-        g.MapGet("/catalogs", (string server, OlapService olap, ILogger<OlapService> log) =>
-            Run(log, () => olap.GetCatalogs(server)));
+        g.MapGet("/cubes", (OlapService olap, ILogger<OlapService> log) =>
+            Run(log, olap.GetCubes));
 
-        g.MapGet("/cubes", (string server, string catalog, OlapService olap, ILogger<OlapService> log) =>
-            Run(log, () => olap.GetCubes(server, catalog)));
+        g.MapGet("/fields", (string cube, OlapService olap, ILogger<OlapService> log) =>
+            Run(log, () => olap.GetFields(cube)));
 
-        g.MapGet("/fields", (string server, string catalog, string cube, OlapService olap, ILogger<OlapService> log) =>
-            Run(log, () => olap.GetFields(server, catalog, cube)));
-
-        g.MapGet("/members", (string server, string catalog, string cube, string field, OlapService olap, ILogger<OlapService> log) =>
-            Run(log, () => olap.GetMembers(server, catalog, cube, field)));
+        g.MapGet("/members", (string cube, string field, OlapService olap, ILogger<OlapService> log) =>
+            Run(log, () => olap.GetMembers(cube, field)));
 
         g.MapPost("/query", (QueryRequest req, OlapService olap, ILogger<OlapService> log) =>
             Run(log, () => olap.Query(req)));

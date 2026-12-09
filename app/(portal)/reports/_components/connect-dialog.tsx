@@ -13,7 +13,7 @@ import { useLoad } from "./use-load"
 const selectCls =
   "border-input bg-background h-9 w-full rounded-md border px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
 
-/** Вікно «Підключити куб»: сервер SSAS → база → куб. Сервери — з білого списку на бекенді. */
+/** Вікно «Підключити куб»: вибір куба. Сервер і база SSAS — з конфігу бекенду (тут тільки показуємо). */
 export function ConnectDialog({
   open,
   onOpenChange,
@@ -26,18 +26,12 @@ export function ConnectDialog({
   onConnect: (source: Source) => void
 }) {
   const cfg = useLoad<OlapConfig>(open ? "config" : null, olapApi.config)
-  const [server, setServer] = useState(current?.server ?? "")
-  const [catalog, setCatalog] = useState(current?.catalog ?? "")
   const [cube, setCube] = useState(current?.cube ?? "")
-
-  const srv = server || cfg.data?.defaultServer || ""
-  const catalogs = useLoad<string[]>(open && srv ? `catalogs|${srv}` : null, () => olapApi.catalogs(srv))
-  const cat = catalog || (catalogs.data?.includes(cfg.data?.defaultCatalog ?? "") ? cfg.data!.defaultCatalog : catalogs.data?.[0]) || ""
-  const cubes = useLoad<CubeInfo[]>(open && srv && cat ? `cubes|${srv}|${cat}` : null, () => olapApi.cubes(srv, cat))
+  const cubes = useLoad<CubeInfo[]>(open ? "cubes" : null, olapApi.cubes)
   const cb = cube && cubes.data?.some((c) => c.name === cube) ? cube : ""
   const cubeInfo = cubes.data?.find((c) => c.name === cb)
 
-  const error = cfg.error ?? catalogs.error ?? cubes.error
+  const error = cfg.error ?? cubes.error
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -52,42 +46,10 @@ export function ConnectDialog({
         </DialogHeader>
 
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="olap-server">Сервер</Label>
-            <select
-              id="olap-server"
-              className={selectCls}
-              value={srv}
-              disabled={!cfg.data}
-              onChange={(e) => {
-                setServer(e.target.value)
-                setCatalog("")
-                setCube("")
-              }}
-            >
-              {cfg.data?.servers.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="olap-catalog">База</Label>
-            <select
-              id="olap-catalog"
-              className={selectCls}
-              value={cat}
-              disabled={!catalogs.data}
-              onChange={(e) => {
-                setCatalog(e.target.value)
-                setCube("")
-              }}
-            >
-              {catalogs.data?.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-          </div>
+          <p className="text-muted-foreground text-xs">
+            Сервер: <span className="text-foreground font-medium">{cfg.data?.server ?? "…"}</span>
+            {" · "}База: <span className="text-foreground font-medium">{cfg.data?.catalog ?? "…"}</span>
+          </p>
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="olap-cube">Куб</Label>
@@ -107,7 +69,7 @@ export function ConnectDialog({
             )}
           </div>
 
-          {(cfg.loading || catalogs.loading || cubes.loading) && (
+          {(cfg.loading || cubes.loading) && (
             <p className="text-muted-foreground flex items-center gap-2 text-xs">
               <LoaderCircle className="size-3.5 animate-spin" /> Звертаюсь до сервера…
             </p>
@@ -121,9 +83,9 @@ export function ConnectDialog({
               Скасувати
             </Button>
             <Button
-              disabled={!cb}
+              disabled={!cb || !cfg.data}
               onClick={() => {
-                onConnect({ server: srv, catalog: cat, cube: cb })
+                onConnect({ server: cfg.data!.server, catalog: cfg.data!.catalog, cube: cb })
                 onOpenChange(false)
               }}
             >

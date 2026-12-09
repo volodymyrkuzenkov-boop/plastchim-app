@@ -8,6 +8,7 @@ import {
   Filter,
   ListCollapse,
   ListTree,
+  Lock,
   LoaderCircle,
   PanelRightClose,
   PanelRightOpen,
@@ -44,7 +45,7 @@ function createMembersLoader(source: Source | null, onCaptions: (captions: Recor
   return (field: string) => {
     let p = cache.get(field)
     if (!p) {
-      p = source ? olapApi.members(source.server, source.catalog, source.cube, field) : Promise.reject(new Error("Куб не підключено"))
+      p = source ? olapApi.members(source.cube, field) : Promise.reject(new Error("Куб не підключено"))
       p.then(
         (r) => onCaptions(Object.fromEntries(r.members.map((m) => [m.key, m.caption]))),
         () => cache.delete(field)
@@ -80,7 +81,7 @@ export function OlapReport() {
 
   const sKey = sourceKey(source)
   const olapMeta = useLoad<CubeMeta>(source ? `meta|${sKey}` : null, () =>
-    source ? olapApi.fields(source.server, source.catalog, source.cube) : Promise.reject()
+    source ? olapApi.fields(source.cube, `${source.server} · ${source.catalog}`) : Promise.reject()
   )
   const meta: CubeMeta | undefined = olapMeta.data
 
@@ -114,7 +115,7 @@ export function OlapReport() {
     if (!queryKey || !source) return
     const ctrl = new AbortController()
     const layout = applied
-    olapApi.query(source.server, source.catalog, source.cube, layout, effectiveFilters, ctrl.signal).then(
+    olapApi.query(source.cube, layout, effectiveFilters, ctrl.signal).then(
       (cells) => setResult({ key: queryKey, layout, cells }),
       (e: unknown) => {
         if (!ctrl.signal.aborted) setResult((prev) => ({ key: queryKey, layout: prev?.layout ?? layout, cells: prev?.cells, error: e instanceof Error ? e.message : String(e) }))
@@ -207,8 +208,19 @@ export function OlapReport() {
         </div>
 
         {/* Фільтри звіту — як рядки над зведеною таблицею в Excel; клік відкриває модальне вікно */}
-        {applied.filters.length > 0 && (
+        {(applied.filters.length > 0 || !!meta?.fixed.length) && (
           <div className="flex flex-wrap gap-2">
+            {meta?.fixed.map((f) => (
+              <span
+                key={f.title}
+                title="Обов'язковий фільтр — задається в налаштуваннях сервера"
+                className="bg-muted/60 text-muted-foreground flex items-center gap-2 rounded-md border px-2 py-1 text-xs"
+              >
+                <Lock className="size-3" />
+                <span>{f.title}:</span>
+                <span className="text-foreground font-medium">{f.caption}</span>
+              </span>
+            ))}
             {applied.filters.map((f) => (
               <button
                 key={f}

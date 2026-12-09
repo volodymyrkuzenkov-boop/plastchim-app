@@ -76,6 +76,14 @@
    ```
    Якщо сайт Next буде на HTTPS — ще `Jwt__SecureCookie` = `true`.
 6. Перевірка на сервері: `http://127.0.0.1:8411/health` → відповідь 200.
+7. **OLAP (звіти).** Сервер і база SSAS — секція `Olap` в `appsettings.json` (`Server`, `Catalog`, `FixedFilters`).
+   Інший сервер (наприклад, IP) без правки файлу — змінна пулу `Olap__Server`:
+   ```powershell
+   & $appcmd set config -section:system.applicationHost/applicationPools /+"[name='PlastchimApi'].environmentVariables.[name='Olap__Server',value='<IP або ім''я сервера SSAS>']" /commit:apphost
+   ```
+   Доступ: у SSMS → Analysis Services → база `main` → Roles → роль з правом **Read** → Membership:
+   додати обліковий запис пулу (`IIS AppPool\PlastchimApi`, якщо SSAS на цьому ж сервері; інакше — `ДОМЕН\ІМ'Я_СЕРВЕРА$`).
+   `FixedFilters` (Компанія/Завод = 2200) діють у кожному запиті до куба — з браузера їх не обійти.
 
 ### Сайт Next.js — `PlastchimApp`
 

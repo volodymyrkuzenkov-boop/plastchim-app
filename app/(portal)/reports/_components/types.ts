@@ -20,11 +20,18 @@ export interface MeasureField {
   format?: string | null
 }
 
+/** Обов'язковий фільтр куба (задається на бекенді, напр. Компанія = 2200). */
+export interface FixedFilter {
+  title: string
+  caption: string
+}
+
 export interface CubeMeta {
   title: string
   subtitle: string
   dimensions: DimField[]
   measures: MeasureField[]
+  fixed: FixedFilter[]
 }
 
 export interface Layout {

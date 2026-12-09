@@ -2,10 +2,10 @@
 
 import type { Cells, CubeMeta, Filters, Layout, MembersResult } from "./types"
 
+/** Сервер і база SSAS — задаються в конфігу бекенду, тут тільки для показу. */
 export interface OlapConfig {
-  servers: string[]
-  defaultServer: string
-  defaultCatalog: string
+  server: string
+  catalog: string
 }
 
 export interface CubeInfo {
@@ -18,6 +18,7 @@ interface FieldsResponse {
   cube: string
   measures: { key: string; title: string; group: string; folder: string; format: string | null }[]
   dimensions: { key: string; hierarchy: string; title: string; dimension: string; folder: string }[]
+  fixed: { title: string; caption: string }[]
 }
 
 export class OlapError extends Error {}
@@ -45,23 +46,22 @@ const qs = (params: Record<string, string>) => new URLSearchParams(params).toStr
 
 export const olapApi = {
   config: () => call<OlapConfig>("/api/olap/config"),
-  catalogs: (server: string) => call<string[]>(`/api/olap/catalogs?${qs({ server })}`),
-  cubes: (server: string, catalog: string) => call<CubeInfo[]>(`/api/olap/cubes?${qs({ server, catalog })}`),
+  cubes: () => call<CubeInfo[]>("/api/olap/cubes"),
 
-  async fields(server: string, catalog: string, cube: string): Promise<CubeMeta> {
-    const r = await call<FieldsResponse>(`/api/olap/fields?${qs({ server, catalog, cube })}`)
+  async fields(cube: string, subtitle: string): Promise<CubeMeta> {
+    const r = await call<FieldsResponse>(`/api/olap/fields?${qs({ cube })}`)
     return {
       title: r.cube,
-      subtitle: `${server} · ${catalog}`,
+      subtitle,
+      fixed: r.fixed,
       measures: r.measures.map((m) => ({ key: m.key, title: m.title, group: m.group, folder: m.folder, format: m.format })),
       dimensions: r.dimensions.map((d) => ({ key: d.key, title: d.title, folder: d.dimension, subfolder: d.folder || undefined })),
     }
   },
 
-  members: (server: string, catalog: string, cube: string, field: string) =>
-    call<MembersResult>(`/api/olap/members?${qs({ server, catalog, cube, field })}`),
+  members: (cube: string, field: string) => call<MembersResult>(`/api/olap/members?${qs({ cube, field })}`),
 
-  async query(server: string, catalog: string, cube: string, layout: Layout, filters: Filters, signal?: AbortSignal): Promise<Cells> {
+  async query(cube: string, layout: Layout, filters: Filters, signal?: AbortSignal): Promise<Cells> {
     const used = [...layout.filters, ...layout.rows, ...layout.cols]
     const r = await call<{
       dims: string[]
@@ -75,8 +75,6 @@ export const olapApi = {
       headers: { "Content-Type": "application/json" },
       signal,
       body: JSON.stringify({
-        server,
-        catalog,
         cube,
         rows: layout.rows,
         cols: layout.cols,
