@@ -11,9 +11,9 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
     <AuthGate>
       <SidebarProvider>
         <AppSidebar />
-        <SidebarInset>
+        <SidebarInset className="min-w-0">
           <SiteHeader />
-          <div className="flex flex-1 flex-col">{children}</div>
+          <div className="flex min-w-0 flex-1 flex-col">{children}</div>
         </SidebarInset>
       </SidebarProvider>
     </AuthGate>

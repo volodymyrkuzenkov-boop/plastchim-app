@@ -1,19 +1,48 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { cn } from "cn"
 import { Filter } from "lucide-react"
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { fieldTitle, type DimKey, type Fact } from "./cube-data"
-import { FilterEditor } from "./filter-editor"
-import { distinctValues, isFilterActive, type FieldFilter, type Filters } from "./pivot"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { FilterEditor, useMembers } from "./filter-editor"
+import { isFilterActive } from "./pivot"
+import type { CubeMeta, FieldFilter, Filters, MembersResult } from "./types"
+
+function FieldEditor({
+  field,
+  meta,
+  filters,
+  loadMembers,
+  onFilterChange,
+  close,
+}: {
+  field: string
+  meta: CubeMeta
+  filters: Filters
+  loadMembers: (field: string) => Promise<MembersResult>
+  onFilterChange: (field: string, filter: FieldFilter) => void
+  close: () => void
+}) {
+  const members = useMembers(field, loadMembers)
+  return (
+    <FilterEditor
+      key={field}
+      title={meta.dimensions.find((d) => d.key === field)?.title ?? field}
+      field={field}
+      filter={filters[field] ?? {}}
+      members={members}
+      measures={meta.measures}
+      withSort={false}
+      withValueFilter={false}
+      onApply={(f) => {
+        onFilterChange(field, f)
+        close()
+      }}
+      onCancel={close}
+    />
+  )
+}
 
 /** Модальне вікно фільтрів звіту (поля з області «Фільтри»), як поля над зведеною таблицею в Excel. */
 export function FiltersDialog({
@@ -21,21 +50,23 @@ export function FiltersDialog({
   onOpenChange,
   fields,
   initialField,
+  meta,
   filters,
-  allFacts,
+  loadMembers,
   onFilterChange,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  fields: DimKey[]
-  initialField?: DimKey
+  fields: string[]
+  initialField?: string
+  meta: CubeMeta
   filters: Filters
-  allFacts: Fact[]
-  onFilterChange: (field: DimKey, filter: FieldFilter) => void
+  loadMembers: (field: string) => Promise<MembersResult>
+  onFilterChange: (field: string, filter: FieldFilter) => void
 }) {
-  const [picked, setPicked] = useState<DimKey | undefined>(initialField)
+  const [picked, setPicked] = useState(initialField)
   const field = picked && fields.includes(picked) ? picked : fields[0]
-  const values = useMemo(() => (field ? distinctValues(allFacts, field) : []), [allFacts, field])
+  const title = (k: string) => meta.dimensions.find((d) => d.key === k)?.title ?? k
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -43,7 +74,7 @@ export function FiltersDialog({
         <DialogHeader>
           <DialogTitle>Фільтри звіту</DialogTitle>
           <DialogDescription>
-            Відбір даних куба за полями з області «Фільтри». Інші поля фільтруються кнопкою ▼ у заголовку таблиці.
+            Відбір даних куба за полями з області «Фільтри». Поля в рядках і стовпцях фільтруються кнопкою ▼ у заголовку таблиці.
           </DialogDescription>
         </DialogHeader>
 
@@ -59,29 +90,22 @@ export function FiltersDialog({
                   key={f}
                   type="button"
                   onClick={() => setPicked(f)}
-                  className={cn(
-                    "hover:bg-accent flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
-                    f === field && "bg-accent font-medium"
-                  )}
+                  className={cn("hover:bg-accent flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", f === field && "bg-accent font-medium")}
                 >
-                  <span className="flex-1 truncate">{fieldTitle(f)}</span>
+                  <span className="flex-1 truncate">{title(f)}</span>
                   {isFilterActive(filters[f]) && <Filter className="text-primary size-3.5" />}
                 </button>
               ))}
             </nav>
             {field && (
-              <FilterEditor
+              <FieldEditor
                 key={field}
                 field={field}
-                filter={filters[field] ?? {}}
-                values={values}
-                withSort={false}
-                withValueFilter={false}
-                onApply={(f) => {
-                  onFilterChange(field, f)
-                  onOpenChange(false)
-                }}
-                onCancel={() => onOpenChange(false)}
+                meta={meta}
+                filters={filters}
+                loadMembers={loadMembers}
+                onFilterChange={onFilterChange}
+                close={() => onOpenChange(false)}
               />
             )}
           </div>

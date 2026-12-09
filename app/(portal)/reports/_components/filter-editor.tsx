@@ -10,103 +10,121 @@ import {
   ChevronRight,
   Filter,
   FilterX,
+  LoaderCircle,
   Search,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import {
-  dimByKey,
-  fieldTitle,
-  formatDim,
-  measures,
-  type DimKey,
-  type MeasureKey,
-} from "./cube-data"
-import {
-  isFilterActive,
-  labelOps,
-  valueOps,
-  type FieldFilter,
-  type LabelOp,
-  type ValueOp,
-} from "./pivot"
+import { isFilterActive, labelOps, valueOps } from "./pivot"
+import type { FieldFilter, LabelOp, MeasureField, MembersResult, ValueOp } from "./types"
+
+export interface MembersState {
+  data?: MembersResult
+  error?: string
+}
+
+/** Завантажує елементи поля для списку фільтра (кеш — на боці звіту). */
+export function useMembers(field: string, load: (field: string) => Promise<MembersResult>): MembersState {
+  const [state, setState] = useState<{ field: string } & MembersState>({ field: "" })
+  useEffect(() => {
+    let alive = true
+    load(field).then(
+      (data) => alive && setState({ field, data }),
+      (e: unknown) => alive && setState({ field, error: e instanceof Error ? e.message : String(e) })
+    )
+    return () => {
+      alive = false
+    }
+  }, [field, load])
+  return state.field === field ? state : {}
+}
 
 const selectCls =
   "border-input bg-background h-7 w-full rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-const inputCls =
-  "border-input bg-background h-7 w-full rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+const inputCls = selectCls
 
 /**
  * Редактор фільтра поля, як у Excel: сортування, фільтри підписів і значень,
- * пошук і список значень з галочками. Використовується в заголовку таблиці й у вікні «Фільтри».
+ * пошук і список елементів з галочками. Використовується в заголовку таблиці й у вікні «Фільтри».
  */
 export function FilterEditor({
-  field,
+  title,
   fieldChoices,
+  field,
   onFieldChange,
   filter,
-  values,
+  members,
+  measures,
   withSort = true,
   withValueFilter = true,
   onApply,
   onCancel,
 }: {
-  field: DimKey
+  title: string
   /** Поля для «Виділити поле» (кілька полів у рядках/стовпцях). */
-  fieldChoices?: DimKey[]
-  onFieldChange?: (field: DimKey) => void
+  fieldChoices?: { key: string; title: string }[]
+  field: string
+  onFieldChange?: (field: string) => void
   filter: FieldFilter
-  values: string[]
+  members: MembersState
+  measures: MeasureField[]
   withSort?: boolean
   withValueFilter?: boolean
   onApply: (filter: FieldFilter) => void
   onCancel: () => void
 }) {
+  const all = useMemo(() => members.data?.members ?? [], [members.data])
   const [search, setSearch] = useState("")
-  const [selected, setSelected] = useState(() => new Set(filter.include ?? values))
+  // null = «як у фільтрі» (усі, якщо фільтра немає) — поки список ще вантажиться.
+  const [picked, setPicked] = useState<Set<string> | null>(filter.include ? new Set(filter.include) : null)
+  const selected = useMemo(() => picked ?? new Set(all.map((m) => m.key)), [picked, all])
   const [labelOpen, setLabelOpen] = useState(!!filter.label)
   const [labelOp, setLabelOp] = useState<LabelOp>(filter.label?.op ?? "contains")
   const [labelText, setLabelText] = useState(filter.label?.text ?? "")
   const [valueOpen, setValueOpen] = useState(!!filter.value)
-  const [valueMeasure, setValueMeasure] = useState<MeasureKey>(filter.value?.measure ?? "salesEur")
+  const [valueMeasure, setValueMeasure] = useState(filter.value?.measure ?? measures[0]?.key ?? "")
   const [valueOp, setValueOp] = useState<ValueOp>(filter.value?.op ?? "gt")
   const [valueAmount, setValueAmount] = useState(filter.value ? String(filter.value.amount) : "")
 
-  const title = dimByKey[field].title
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return q ? values.filter((v) => formatDim(field, v).toLowerCase().includes(q)) : values
-  }, [values, search, field])
+    const list = q ? all.filter((m) => m.caption.toLowerCase().includes(q)) : all
+    return list.slice(0, 1000) // великі виміри: показуємо перші 1000, решту — через пошук
+  }, [all, search])
 
-  const allShownChecked = shown.length > 0 && shown.every((v) => selected.has(v))
-  const someShownChecked = shown.some((v) => selected.has(v))
+  const allShownChecked = shown.length > 0 && shown.every((m) => selected.has(m.key))
+  const someShownChecked = shown.some((m) => selected.has(m.key))
 
   const toggleAll = () => {
     const next = new Set(selected)
-    for (const v of shown) {
-      if (allShownChecked) next.delete(v)
-      else next.add(v)
+    for (const m of shown) {
+      if (allShownChecked) next.delete(m.key)
+      else next.add(m.key)
     }
-    setSelected(next)
+    setPicked(next)
   }
 
-  const toggle = (v: string) => {
+  const toggle = (key: string) => {
     const next = new Set(selected)
-    if (next.has(v)) next.delete(v)
-    else next.add(v)
-    setSelected(next)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    setPicked(next)
   }
 
   const apply = () => {
-    // Як в Excel: якщо є пошук — лишаються тільки знайдені й відмічені значення.
-    const picked = search.trim() ? shown.filter((v) => selected.has(v)) : values.filter((v) => selected.has(v))
+    let include: string[] | undefined = filter.include
+    if (members.data) {
+      // Як в Excel: якщо є пошук — лишаються тільки знайдені й відмічені елементи.
+      const keys = search.trim() ? shown.filter((m) => selected.has(m.key)).map((m) => m.key) : all.filter((m) => selected.has(m.key)).map((m) => m.key)
+      include = keys.length === all.length && !members.data.truncated ? undefined : keys
+    }
     const amount = Number(valueAmount.replace(",", "."))
     onApply({
       sort: filter.sort,
-      include: picked.length === values.length ? undefined : picked,
+      include,
       label: labelOpen && labelText.trim() ? { op: labelOp, text: labelText.trim() } : undefined,
       value:
-        withValueFilter && valueOpen && valueAmount.trim() && !Number.isNaN(amount)
+        withValueFilter && valueOpen && valueAmount.trim() && !Number.isNaN(amount) && valueMeasure
           ? { measure: valueMeasure, op: valueOp, amount }
           : undefined,
     })
@@ -119,9 +137,9 @@ export function FilterEditor({
       {fieldChoices && fieldChoices.length > 1 && (
         <label className="mb-1 flex flex-col gap-1">
           <span className="text-muted-foreground">Виділити поле:</span>
-          <select className={selectCls} value={field} onChange={(e) => onFieldChange?.(e.target.value as DimKey)}>
+          <select className={selectCls} value={field} onChange={(e) => onFieldChange?.(e.target.value)}>
             {fieldChoices.map((f) => (
-              <option key={f} value={f}>{fieldTitle(f)}</option>
+              <option key={f.key} value={f.key}>{f.title}</option>
             ))}
           </select>
         </label>
@@ -129,22 +147,17 @@ export function FilterEditor({
 
       {withSort && (
         <>
-          <button type="button" className={cn(menuItem, filter.sort !== "desc" && "font-medium")} onClick={() => onApply({ ...filter, sort: "asc" })}>
+          <button type="button" className={cn(menuItem, filter.sort === "asc" && "font-semibold")} onClick={() => onApply({ ...filter, sort: "asc" })}>
             <ArrowDownAZ className="size-4" /> Сортування від А до Я
           </button>
-          <button type="button" className={cn(menuItem, filter.sort === "desc" && "font-medium")} onClick={() => onApply({ ...filter, sort: "desc" })}>
+          <button type="button" className={cn(menuItem, filter.sort === "desc" && "font-semibold")} onClick={() => onApply({ ...filter, sort: "desc" })}>
             <ArrowDownZA className="size-4" /> Сортування від Я до А
           </button>
           <div className="bg-border my-1 h-px" />
         </>
       )}
 
-      <button
-        type="button"
-        className={menuItem}
-        disabled={!isFilterActive(filter)}
-        onClick={() => onApply({ sort: filter.sort })}
-      >
+      <button type="button" className={menuItem} disabled={!isFilterActive(filter)} onClick={() => onApply({ sort: filter.sort })}>
         <FilterX className="size-4" /> Видалити фільтр із «{title}»
       </button>
 
@@ -164,7 +177,7 @@ export function FilterEditor({
         </div>
       )}
 
-      {withValueFilter && (
+      {withValueFilter && measures.length > 0 && (
         <>
           <button type="button" className={menuItem} onClick={() => setValueOpen((o) => !o)}>
             <span className="size-4" />
@@ -173,7 +186,7 @@ export function FilterEditor({
           </button>
           {valueOpen && (
             <div className="bg-muted/50 mx-2 mb-1 grid grid-cols-2 gap-1.5 rounded-md p-2">
-              <select className={cn(selectCls, "col-span-2")} value={valueMeasure} onChange={(e) => setValueMeasure(e.target.value as MeasureKey)}>
+              <select className={cn(selectCls, "col-span-2")} value={valueMeasure} onChange={(e) => setValueMeasure(e.target.value)}>
                 {measures.map((m) => (
                   <option key={m.key} value={m.key}>{m.title}</option>
                 ))}
@@ -190,39 +203,47 @@ export function FilterEditor({
       )}
 
       <div className="relative mt-1">
-        <input
-          className={cn(inputCls, "pr-7")}
-          placeholder={`Пошук ${title}`}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        <input className={cn(inputCls, "pr-7")} placeholder={`Пошук ${title}`} value={search} onChange={(e) => setSearch(e.target.value)} />
         <Search className="text-muted-foreground pointer-events-none absolute top-1.5 right-2 size-4" />
       </div>
 
       <div className="max-h-56 overflow-auto rounded-md border py-1">
-        <label className="hover:bg-accent flex cursor-pointer items-center gap-2 px-2 py-1">
-          <input
-            type="checkbox"
-            className="accent-primary"
-            checked={allShownChecked}
-            ref={(el) => {
-              if (el) el.indeterminate = !allShownChecked && someShownChecked
-            }}
-            onChange={toggleAll}
-          />
-          {search.trim() ? "(виділити всі результати пошуку)" : "(виділити все)"}
-        </label>
-        {shown.map((v) => (
-          <label key={v} className="hover:bg-accent flex cursor-pointer items-center gap-2 px-2 py-1">
-            <input type="checkbox" className="accent-primary" checked={selected.has(v)} onChange={() => toggle(v)} />
-            <span className="truncate">{formatDim(field, v)}</span>
-          </label>
-        ))}
-        {shown.length === 0 && <p className="text-muted-foreground px-2 py-1">Нічого не знайдено</p>}
+        {members.error ? (
+          <p className="text-destructive px-2 py-1">{members.error}</p>
+        ) : !members.data ? (
+          <p className="text-muted-foreground flex items-center gap-2 px-2 py-1">
+            <LoaderCircle className="size-3.5 animate-spin" /> Завантаження елементів…
+          </p>
+        ) : (
+          <>
+            <label className="hover:bg-accent flex cursor-pointer items-center gap-2 px-2 py-1">
+              <input
+                type="checkbox"
+                className="accent-primary"
+                checked={allShownChecked}
+                ref={(el) => {
+                  if (el) el.indeterminate = !allShownChecked && someShownChecked
+                }}
+                onChange={toggleAll}
+              />
+              {search.trim() ? "(виділити всі результати пошуку)" : "(виділити все)"}
+            </label>
+            {shown.map((m) => (
+              <label key={m.key} className="hover:bg-accent flex cursor-pointer items-center gap-2 px-2 py-1">
+                <input type="checkbox" className="accent-primary" checked={selected.has(m.key)} onChange={() => toggle(m.key)} />
+                <span className="truncate">{m.caption}</span>
+              </label>
+            ))}
+            {shown.length === 0 && <p className="text-muted-foreground px-2 py-1">Нічого не знайдено</p>}
+            {(members.data.truncated || all.length > shown.length) && (
+              <p className="text-muted-foreground px-2 py-1">Показано не всі елементи — скористайтесь пошуком</p>
+            )}
+          </>
+        )}
       </div>
 
       <div className="mt-2 flex justify-end gap-2">
-        <Button size="sm" onClick={apply} disabled={selected.size === 0}>OK</Button>
+        <Button size="sm" onClick={apply} disabled={!!members.data && selected.size === 0}>OK</Button>
         <Button size="sm" variant="outline" onClick={onCancel}>Скасувати</Button>
       </div>
     </div>
@@ -281,7 +302,7 @@ export function HeaderFilterButton({
         aria-label={`Фільтр: ${label}`}
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          "inline-flex size-5 shrink-0 items-center justify-center rounded border bg-background text-muted-foreground hover:text-foreground",
+          "bg-background text-muted-foreground hover:text-foreground inline-flex size-5 shrink-0 items-center justify-center rounded border",
           active && "border-primary text-primary",
           open && "ring-ring/50 ring-2"
         )}

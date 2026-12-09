@@ -5,6 +5,7 @@ using Plastchim.Api.Assistant;
 using Plastchim.Api.Auth;
 using Plastchim.Api.Chat;
 using Plastchim.Api.Data;
+using Plastchim.Api.Olap;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +32,11 @@ builder.Services.Configure<LdapOptions>(builder.Configuration.GetSection("Ldap")
 builder.Services.AddSingleton<LdapAuthenticator>();
 builder.Services.AddJwtAuth(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization();
+
+// OLAP (SSAS) для звітів: вхід — Windows-обліковий запис процесу, сервери — з білого списку в appsettings.
+builder.Services.Configure<OlapOptions>(builder.Configuration.GetSection("Olap"));
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<OlapService>();
 
 // OpenAPI-документ (/openapi/v1.json) + Swagger UI (/swagger) — лише в Development.
 builder.Services.AddApiDocs();
@@ -64,6 +70,7 @@ if (app.Environment.IsDevelopment()) app.MapApiDocs();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" })).WithTags("Service");
 app.MapAuthEndpoints();
+app.MapOlapEndpoints();
 app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();
