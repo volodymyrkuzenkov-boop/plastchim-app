@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/breadcrumb"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { navTitles } from "@/lib/nav"
 
 function Crumbs() {
@@ -62,6 +63,7 @@ export function SiteHeader() {
       <Suspense fallback={null}>
         <Crumbs />
       </Suspense>
+      <ThemeToggle className="ml-auto" />
     </header>
   )
 }

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { auth, LoginError } from "@/lib/auth/session"
 
 /** Лише внутрішні шляхи — щоб ?next= не перекидав на чужий сайт. */
@@ -83,7 +84,8 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <main className="bg-muted/40 flex min-h-svh items-center justify-center p-4">
+    <main className="bg-muted/40 relative flex min-h-svh items-center justify-center p-4">
+      <ThemeToggle className="absolute top-3 right-3" />
       <Card className="w-full max-w-sm">
         <CardHeader className="items-center text-center">
           <div className="bg-primary text-primary-foreground mx-auto mb-2 flex size-10 items-center justify-center rounded-lg">
