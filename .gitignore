@@ -40,3 +40,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# IIS publish output (publish.ps1)
+/publish/
+
+# Rider: особисті налаштування
+*.DotSettings.user

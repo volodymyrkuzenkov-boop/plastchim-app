@@ -5,7 +5,11 @@ import type { NextConfig } from "next";
 const apiUrl = (process.env.API_URL ?? "http://localhost:5100").replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Самодостатня збірка для IIS (HttpPlatformHandler запускає .next/standalone/server.js), див. publish.ps1.
+  output: "standalone",
+  // Корінь трасування — сам проєкт (інакше Next може взяти теку вище з іншим package-lock.json,
+  // і server.js опиниться у вкладеній теці всередині standalone).
+  outputFileTracingRoot: process.cwd(),
   experimental: {
     agentFeedback: true,
   },
@@ -18,6 +22,7 @@ const nextConfig: NextConfig = {
     ];
   },
   turbopack: {
+    root: process.cwd(),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
