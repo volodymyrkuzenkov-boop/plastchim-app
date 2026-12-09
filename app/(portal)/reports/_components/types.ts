@@ -74,8 +74,11 @@ export interface MembersResult {
   truncated: boolean
 }
 
-export type Source =
-  | { kind: "mock" }
-  | { kind: "olap"; server: string; catalog: string; cube: string }
+/** Підключений куб SSAS. */
+export interface Source {
+  server: string
+  catalog: string
+  cube: string
+}
 
-export const sourceKey = (s: Source) => (s.kind === "mock" ? "mock" : `olap|${s.server}|${s.catalog}|${s.cube}`)
+export const sourceKey = (s: Source | null) => (s ? `olap|${s.server}|${s.catalog}|${s.cube}` : "none")

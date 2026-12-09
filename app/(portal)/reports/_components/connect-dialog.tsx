@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Database, FlaskConical, LoaderCircle } from "lucide-react"
+import { Database, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -22,13 +22,13 @@ export function ConnectDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  current: Source
+  current: Source | null
   onConnect: (source: Source) => void
 }) {
   const cfg = useLoad<OlapConfig>(open ? "config" : null, olapApi.config)
-  const [server, setServer] = useState(current.kind === "olap" ? current.server : "")
-  const [catalog, setCatalog] = useState(current.kind === "olap" ? current.catalog : "")
-  const [cube, setCube] = useState(current.kind === "olap" ? current.cube : "")
+  const [server, setServer] = useState(current?.server ?? "")
+  const [catalog, setCatalog] = useState(current?.catalog ?? "")
+  const [cube, setCube] = useState(current?.cube ?? "")
 
   const srv = server || cfg.data?.defaultServer || ""
   const catalogs = useLoad<string[]>(open && srv ? `catalogs|${srv}` : null, () => olapApi.catalogs(srv))
@@ -115,16 +115,7 @@ export function ConnectDialog({
           {error && <p className="bg-destructive/10 text-destructive rounded-md px-3 py-2 text-sm">{error}</p>}
         </div>
 
-        <DialogFooter className="sm:justify-between">
-          <Button
-            variant="ghost"
-            onClick={() => {
-              onConnect({ kind: "mock" })
-              onOpenChange(false)
-            }}
-          >
-            <FlaskConical /> Тестові дані
-          </Button>
+        <DialogFooter>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Скасувати
@@ -132,7 +123,7 @@ export function ConnectDialog({
             <Button
               disabled={!cb}
               onClick={() => {
-                onConnect({ kind: "olap", server: srv, catalog: cat, cube: cb })
+                onConnect({ server: srv, catalog: cat, cube: cb })
                 onOpenChange(false)
               }}
             >

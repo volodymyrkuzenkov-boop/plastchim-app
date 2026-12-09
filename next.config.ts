@@ -12,6 +12,12 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: process.cwd(),
   experimental: {
     agentFeedback: true,
+    // Перевірка instant navigation (dev) — лише для сегментів з явним `export const instant`.
+    // Сторінки порталу закриті клієнтським AuthGate (рендеряться в браузері після перевірки сесії),
+    // тому неявна перевірка на кожній сторінці дає тільки хибне «segment dropped from rendering».
+    instantInsights: {
+      validationLevel: "manual-warning",
+    },
   },
   cacheComponents: true,
   partialPrefetching: true,

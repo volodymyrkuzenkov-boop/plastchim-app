@@ -6,7 +6,6 @@ import {
   Database,
   FileSpreadsheet,
   Filter,
-  FlaskConical,
   ListCollapse,
   ListTree,
   LoaderCircle,
@@ -22,7 +21,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ConnectDialog } from "./connect-dialog"
 import { FieldPanel } from "./field-panel"
 import { FiltersDialog } from "./filters-dialog"
-import { mockInitialFilters, mockInitialLayout, mockMembers, mockMeta, mockQuery } from "./mock-cube"
 import { olapApi } from "./olap-api"
 import { collectParents, isFilterActive, PivotModel } from "./pivot"
 import { PivotTable } from "./pivot-table"
@@ -41,12 +39,12 @@ function ToolButton({ label, onClick, children, active, disabled }: { label: str
 }
 
 /** Завантажувач елементів поля з кешем (поза компонентом, щоб кеш жив між рендерами одного джерела). */
-function createMembersLoader(source: Source, onCaptions: (captions: Record<string, string>) => void) {
+function createMembersLoader(source: Source | null, onCaptions: (captions: Record<string, string>) => void) {
   const cache = new Map<string, Promise<MembersResult>>()
   return (field: string) => {
     let p = cache.get(field)
     if (!p) {
-      p = source.kind === "mock" ? Promise.resolve(mockMembers(field)) : olapApi.members(source.server, source.catalog, source.cube, field)
+      p = source ? olapApi.members(source.server, source.catalog, source.cube, field) : Promise.reject(new Error("Куб не підключено"))
       p.then(
         (r) => onCaptions(Object.fromEntries(r.members.map((m) => [m.key, m.caption]))),
         () => cache.delete(field)
@@ -64,27 +62,27 @@ interface QueryResult {
   error?: string
 }
 
-/** Звіт з OLAP-куба: зведена таблиця + панель полів + фільтри. Джерело — тестові дані або куб SSAS. */
+/** Звіт з OLAP-куба: зведена таблиця + панель полів + фільтри. Джерело — куб SSAS. */
 export function OlapReport() {
-  const [source, setSource] = useState<Source>({ kind: "mock" })
-  const [draft, setDraft] = useState<Layout>(mockInitialLayout)
-  const [applied, setApplied] = useState<Layout>(mockInitialLayout)
+  const [source, setSource] = useState<Source | null>(null)
+  const [draft, setDraft] = useState<Layout>(emptyLayout)
+  const [applied, setApplied] = useState<Layout>(emptyLayout)
   const [defer, setDefer] = useState(false)
-  const [filters, setFilters] = useState<Filters>(mockInitialFilters)
+  const [filters, setFilters] = useState<Filters>({})
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [panelOpen, setPanelOpen] = useState(true)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [filtersField, setFiltersField] = useState<string | undefined>()
-  const [connectOpen, setConnectOpen] = useState(false)
+  const [connectOpen, setConnectOpen] = useState(true) // одразу пропонуємо підключити куб
   const [refreshTick, setRefreshTick] = useState(0)
   const [memberCaptions, setMemberCaptions] = useState<Record<string, string>>({})
   const [result, setResult] = useState<QueryResult | null>(null)
 
   const sKey = sourceKey(source)
-  const olapMeta = useLoad<CubeMeta>(source.kind === "olap" ? `meta|${sKey}` : null, () =>
-    source.kind === "olap" ? olapApi.fields(source.server, source.catalog, source.cube) : Promise.reject()
+  const olapMeta = useLoad<CubeMeta>(source ? `meta|${sKey}` : null, () =>
+    source ? olapApi.fields(source.server, source.catalog, source.cube) : Promise.reject()
   )
-  const meta: CubeMeta | undefined = source.kind === "mock" ? mockMeta : olapMeta.data
+  const meta: CubeMeta | undefined = olapMeta.data
 
   const changeLayout = (next: Layout) => {
     setDraft(next)
@@ -104,17 +102,16 @@ export function OlapReport() {
     [sKey]
   )
 
-  // Тестові дані — рахуємо одразу; OLAP — запит на бекенд при зміні макета/фільтрів.
-  const mockCells = useMemo(() => (source.kind === "mock" ? mockQuery(applied, effectiveFilters) : null), [source.kind, applied, effectiveFilters])
+  // Запит на бекенд при зміні макета/фільтрів (і по кнопці «Оновити»).
 
   const includeKey = JSON.stringify(Object.entries(effectiveFilters).map(([k, f]) => [k, f?.include ?? null]))
   const queryKey =
-    source.kind === "olap" && meta && applied.values.length > 0
+    source && meta && applied.values.length > 0
       ? `${sKey}|${JSON.stringify(applied)}|${includeKey}|${refreshTick}`
       : null
 
   useEffect(() => {
-    if (!queryKey || source.kind !== "olap") return
+    if (!queryKey || !source) return
     const ctrl = new AbortController()
     const layout = applied
     olapApi.query(source.server, source.catalog, source.cube, layout, effectiveFilters, ctrl.signal).then(
@@ -129,13 +126,9 @@ export function OlapReport() {
   }, [queryKey])
 
   const shown: { layout: Layout; cells: Cells } | null =
-    source.kind === "mock"
-      ? { layout: applied, cells: mockCells! }
-      : result?.cells && result.key.startsWith(sKey + "|")
-        ? { layout: result.layout, cells: result.cells }
-        : null
-  const loading = source.kind === "olap" && (olapMeta.loading || (!!queryKey && result?.key !== queryKey))
-  const queryError = source.kind === "olap" && result?.key === queryKey ? result?.error : undefined
+    result?.cells && result.key.startsWith(sKey + "|") ? { layout: result.layout, cells: result.cells } : null
+  const loading = !!source && (olapMeta.loading || (!!queryKey && result?.key !== queryKey))
+  const queryError = result?.key === queryKey ? result?.error : undefined
 
   const model = useMemo(() => {
     if (!shown) return null
@@ -161,10 +154,9 @@ export function OlapReport() {
 
   const connect = (next: Source) => {
     setSource(next)
-    const layout = next.kind === "mock" ? mockInitialLayout : emptyLayout
-    setDraft(layout)
-    setApplied(layout)
-    setFilters(next.kind === "mock" ? mockInitialFilters : {})
+    setDraft(emptyLayout)
+    setApplied(emptyLayout)
+    setFilters({})
     setCollapsed(new Set())
     setMemberCaptions({})
     setResult(null)
@@ -177,17 +169,17 @@ export function OlapReport() {
         {/* Панель інструментів */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="mr-2 flex min-w-0 items-center gap-2">
-            {source.kind === "mock" ? <FlaskConical className="text-primary size-5 shrink-0" /> : <Database className="text-primary size-5 shrink-0" />}
+            <Database className="text-primary size-5 shrink-0" />
             <div className="min-w-0">
-              <h1 className="truncate text-lg leading-tight font-semibold">{source.kind === "olap" ? source.cube : mockMeta.title}</h1>
+              <h1 className="truncate text-lg leading-tight font-semibold">{source ? source.cube : "Звіт з OLAP-куба"}</h1>
               <p className="text-muted-foreground truncate text-xs">
-                {source.kind === "olap" ? `${source.server} · ${source.catalog}` : mockMeta.subtitle}
+                {source ? `${source.server} · ${source.catalog}` : "Куб не підключено"}
               </p>
             </div>
           </div>
 
           <Button variant="outline" size="sm" onClick={() => setConnectOpen(true)}>
-            <Plug /> {source.kind === "olap" ? "Змінити куб" : "Підключити куб"}
+            <Plug /> {source ? "Змінити куб" : "Підключити куб"}
           </Button>
           <Button variant="outline" size="sm" onClick={() => openFilters()} disabled={!meta}>
             <Filter /> Фільтри
@@ -202,7 +194,7 @@ export function OlapReport() {
             <ToolButton label="Згорнути все" onClick={() => model && setCollapsed(new Set(collectParents(model.tree)))}>
               <ListCollapse />
             </ToolButton>
-            <ToolButton label="Оновити дані" onClick={() => setRefreshTick((t) => t + 1)} disabled={source.kind !== "olap"}>
+            <ToolButton label="Оновити дані" onClick={() => setRefreshTick((t) => t + 1)} disabled={!source}>
               <RefreshCw />
             </ToolButton>
             <ToolButton label="Експорт в Excel (ще не зроблено)" disabled>
@@ -247,14 +239,24 @@ export function OlapReport() {
         <div className={cn("min-h-0 flex-1 overflow-auto rounded-md border", loading && "opacity-60")}>
           {!meta ? (
             <div className="text-muted-foreground flex h-64 items-center justify-center gap-2 text-sm">
-              {olapMeta.loading ? <><LoaderCircle className="size-4 animate-spin" /> Читаю структуру куба…</> : "Немає структури куба"}
+              {!source ? (
+                <Button variant="outline" onClick={() => setConnectOpen(true)}>
+                  <Plug /> Підключити куб
+                </Button>
+              ) : olapMeta.loading ? (
+                <>
+                  <LoaderCircle className="size-4 animate-spin" /> Читаю структуру куба…
+                </>
+              ) : (
+                "Немає структури куба"
+              )}
             </div>
           ) : applied.values.length === 0 && applied.rows.length + applied.cols.length === 0 ? (
             <div className="text-muted-foreground flex h-64 flex-col items-center justify-center gap-1 text-center text-sm">
               <p>Щоб побудувати звіт, виберіть поля на панелі «Поля зведеної таблиці»:</p>
               <p>показник (Σ) — в «Значення», виміри — в «Рядки» чи «Стовпці».</p>
             </div>
-          ) : source.kind === "olap" && applied.values.length === 0 ? (
+          ) : applied.values.length === 0 ? (
             <div className="text-muted-foreground flex h-64 items-center justify-center text-sm">Додайте хоча б один показник (Σ) в область «Значення»</div>
           ) : model ? (
             <PivotTable
@@ -280,7 +282,7 @@ export function OlapReport() {
           )}
         </div>
 
-        {source.kind === "olap" && shown?.cells.mdx && (
+        {shown?.cells.mdx && (
           <details className="text-muted-foreground text-xs">
             <summary className="cursor-pointer select-none">MDX-запит</summary>
             <pre className="bg-muted mt-1 max-h-48 overflow-auto rounded-md p-2 font-mono whitespace-pre-wrap">{shown.cells.mdx}</pre>
