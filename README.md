@@ -21,7 +21,8 @@
 
 - Корпоративний логін і пароль (як у Windows). Бекенд перевіряє їх у AD через LDAP bind
   до домену `Ldap:Domain` (за замовчуванням `CHEMOSVIT`), бере ПІБ і відділ з AD.
-  Користувач з'являється в БД при першому вході.
+  Пускає лише тих, хто є в таблиці `users` основної БД і має `is_active = 1` (див. «Основна БД»);
+  ПІБ, відділ і час входу оновлюються при кожному вході. Прибраний зі списку втрачає доступ протягом хвилини.
 - Сесія — JWT у HttpOnly-cookie `plastchim_auth` (JavaScript його не бачить; працює й у браузері телефона,
   бо cookie належить сайту фронтенду). Для Swagger / мобільного застосунку —
   `POST /api/auth/login` з `"returnToken": true` і заголовок `Authorization: Bearer <токен>`.
@@ -30,6 +31,37 @@
   Без ключа в Development береться тимчасовий (після перезапуску бекенду треба увійти знову);
   у Production бекенд без ключа не стартує.
 - У проді — HTTPS (cookie отримує прапорець `Secure`; примусово — `Jwt:SecureCookie: true`).
+
+## Основна БД (SQL Server)
+
+База `plastchim_app` на внутрішньому SQL Server: `users` (хто може заходити), `user_settings` (налаштування).
+Код — `backend/Plastchim.Api/Core/Data`, міграції — `Core/Data/Migrations`.
+
+- Рядок підключення: `ConnectionStrings:Portal` в `appsettings.json` (Windows-автентифікація, без пароля).
+  Локально підключення йде від вашого облікового запису, на IIS — від `IIS AppPool\PlastchimApi`
+  (йому потрібен логін на SQL Server і права `db_datareader` + `db_datawriter` у `plastchim_app`).
+- **Шифрування**: `Encrypt=True` з перевіркою сертифіката, тому в рядку підключення — повне ім'я сервера
+  (`teruasrv6.chemosvit.sk`), на яке видано сертифікат SQL Server від доменного CA (CHEMOSVIT-ROOT-CA).
+  `TrustServerCertificate=True` не використовуємо. Налаштування сертифіката — `docs/SQL-CERTIFICATE.md`.
+- **Локально** (`appsettings.Development.json`): SQL Server на цьому ПК — `Server=localhost;Database=plastchim_app;…;Encrypt=False`.
+  `Encrypt=False` — тільки для `localhost` (з'єднання не виходить за межі ПК); інший екземпляр (напр. `localhost\SQLEXPRESS`)
+  — змініть там. Базу створювати не обов'язково: при першому старті бекенд створить `plastchim_app` і таблиці сам,
+  якщо ваш Windows-логін має права на створення БД (зазвичай — адміністратор локального SQL Server).
+- **Development**: таблиці створюються/оновлюються міграціями при старті бекенду (потрібні права на створення таблиць).
+- **Сервер**: автоматично схема не змінюється. SQL-скрипт міграцій (можна запускати повторно):
+  ```powershell
+  dotnet tool restore
+  dotnet tool run dotnet-ef migrations script --idempotent --context PortalDbContext --project backend\Plastchim.Api -o portal.sql
+  ```
+- Нова міграція після зміни моделей:
+  ```powershell
+  dotnet tool run dotnet-ef migrations add <Назва> --context PortalDbContext --project backend\Plastchim.Api --output-dir Core/Data/Migrations
+  ```
+- Дозволити вхід (логін AD без домену, нижнім регістром):
+  ```sql
+  INSERT INTO users (login, role, note) VALUES (N'a21313', N'user', N'відділ збуту');
+  -- заборонити: UPDATE users SET is_active = 0 WHERE login = N'a21313';
+  ```
 
 ## Асистент
 

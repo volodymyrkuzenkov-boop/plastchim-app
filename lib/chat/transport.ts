@@ -82,9 +82,10 @@ export function createSignalRTransport(hubUrl: string): SyncTransport {
       })
 
       cb.onStatus("connecting")
-      conn
+      const started = conn
         .start()
         .then(() => {
+          if (conn !== connection) return // вже закрите (перемонтування)
           cb.onStatus("online")
           return loadSnapshot(conn)
         })
@@ -97,7 +98,9 @@ export function createSignalRTransport(hubUrl: string): SyncTransport {
 
       return () => {
         if (connection === conn) connection = null
-        void conn.stop()
+        // Зупиняємо лише після завершення старту: stop() під час negotiate SignalR логує як помилку
+        // (у dev React монтує ефект двічі, і перше підключення одразу закривається).
+        void started.finally(() => conn.stop())
       }
     },
   }

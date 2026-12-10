@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Plastchim.Api.Core.Access;
 using Plastchim.Api.Data;
 
 namespace Plastchim.Api.Auth;
@@ -39,7 +40,10 @@ public static class AuthEndpoints
         LdapAuthenticator ldap,
         TokenService tokens,
         JwtOptions jwt,
-        ChatDbContext db)
+        PortalAccess access,
+        ChatDbContext db,
+        ILogger<LdapAuthenticator> log,
+        CancellationToken ct)
     {
         DirectoryUser? found;
         try
@@ -54,6 +58,14 @@ public static class AuthEndpoints
 
         if (found is null)
             return Results.Problem("Невірний логін або пароль", statusCode: StatusCodes.Status401Unauthorized);
+
+        // Пароль вірний, але пускаємо лише тих, хто є в списку users основної БД (і активний).
+        // Перевірка — після AD, щоб без пароля не можна було дізнатися, які логіни є в списку.
+        if (await access.SignInAsync(found.Login, found.Name, found.Department, ct) is null)
+        {
+            log.LogInformation("Вхід відхилено: {Login} немає в списку користувачів порталу", found.Login);
+            return Results.Problem("Доступ до порталу не надано. Зверніться до адміністратора.", statusCode: StatusCodes.Status403Forbidden);
+        }
 
         // Користувач з'являється в БД при першому вході; ПІБ і відділ оновлюються з AD при кожному.
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == found.Login);

@@ -89,3 +89,39 @@ export interface Source {
 }
 
 export const sourceKey = (s: Source | null) => (s ? `olap|${s.server}|${s.catalog}|${s.cube}` : "none")
+
+/** Що показує аркуш звіту. */
+export type SheetKind = "pivot" | "chart"
+
+export type ChartType =
+  | "bar"
+  | "barHorizontal"
+  | "barStacked"
+  | "bar100"
+  | "line"
+  | "area"
+  | "areaStacked"
+  | "combo"
+  | "pie"
+  | "donut"
+  | "waterfall"
+  | "funnel"
+  | "scatter"
+  | "heatmap"
+  | "treemap"
+  | "sunburst"
+  | "radar"
+  | "sankey"
+  | "gauge"
+  | "kpi"
+
+/** Налаштування діаграми (зберігається в аркуші, спільне для всіх). */
+export interface ChartConfig {
+  type: ChartType
+  /** Показувати легенду (за замовчуванням — так). */
+  legend?: boolean
+  /** Підписи значень на діаграмі. */
+  labels?: boolean
+  /** Ціль для спідометра (якщо не задано — округлений максимум). */
+  target?: number
+}

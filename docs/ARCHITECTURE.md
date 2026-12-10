@@ -55,14 +55,14 @@ backend/Plastchim.Api/
 │   ├── Access/                 ← ролі, політики, перевірка прав на розділи
 │   ├── Menu/                   ← меню порталу з урахуванням прав (/api/menu)
 │   ├── Errors/                 ← ProblemDetails, обробка винятків, AppException
-│   ├── Data/                   ← PortalDbContext (БД порталу), спільні конвенції EF
+│   ├── Data/                   ← PortalDbContext — основна БД (SQL Server, внутрішній сервер)
 │   │   └── Entities/           ← сутності самого Core (User, UserSettings…)
 │   ├── Options/                ← хелпери для конфігів (AddOptionsWithValidation)
 │   └── ApiDocs/                ← OpenAPI + Swagger (лише Development)
 │
 └── Modules/
     ├── Olap/                   ← звіти з кубів SSAS
-    ├── Chat/                   ← чати, проєкти, SignalR-хаб
+    ├── Chat/                   ← чати, проєкти, SignalR-хаб; Data/ChatDbContext — історія AI (PostgreSQL, хмара)
     ├── Ai/                     ← Claude: роутер моделей, виклики, черга відповідей
     └── Sap/                    ← (майбутнє) RFC-клієнт, дебітори, …
 ```
@@ -166,65 +166,136 @@ app.Run();
 
 ## 6. Дані
 
-### 6.1 Правило: один DbContext на одну фізичну БД
+### 6.1 Дві бази порталу
 
-Не по DbContext'у на модуль, а **по одному на кожну базу даних**:
+| БД | Де | Що там | Контекст |
+|---|---|---|---|
+| **SQL Server** (основна) | внутрішній сервер | користувачі, яким дозволено вхід, ролі, права, налаштування, меню, збережені звіти | `Core/Data/PortalDbContext` |
+| **PostgreSQL** | хмара | історія AI: проєкти, чати, повідомлення, кому чат розшарено | `Modules/Chat/Data/ChatDbContext` |
 
-| БД | Контекст | Підхід |
-|---|---|---|
-| БД порталу (зараз SQLite, далі SQL Server) | `Core/Data/PortalDbContext` | EF Core, **міграції** |
-| SSAS-куби | — | ADOMD.NET у модулі `Olap` |
-| SAP | — | RFC-клієнт у модулі `Sap` |
-| `manufplan_2200` (Планування) | **поки не чіпаємо** | окреме рішення пізніше |
+Інші джерела — не БД порталу, у них своє підключення:
 
-Зараз контекст називається `ChatDbContext`, хоча в ньому лежить і `User`. Його варто перейменувати на `PortalDbContext`:
-це БД порталу, а не чату.
+| Джерело | Підхід |
+|---|---|
+| SSAS-куби | ADOMD.NET у модулі `Olap` |
+| SAP | RFC-клієнт у модулі `Sap` |
+| `manufplan_2200` (Планування) | **поки не чіпаємо**, окреме рішення пізніше |
 
-### 6.2 Сутності живуть у своєму модулі
+**Правило: один DbContext на одну фізичну БД.** Не по контексту на модуль, а по одному на кожну базу.
+Модуль, якому треба зберігати дані, кладе сутності в ту БД, якій вони належать за змістом:
+спільні дані компанії — у SQL Server, особиста історія AI — у Postgres.
+
+Пакети EF (обидва офіційні й поширені): `Microsoft.EntityFrameworkCore.SqlServer`, `Npgsql.EntityFrameworkCore.PostgreSQL`.
+
+### 6.2 Між базами немає зв'язків
+
+SQL Server і Postgres — різні сервери, тому:
+
+- **Немає зовнішніх ключів між базами.** У Postgres користувач зберігається як рядок `UserId` = claim `sub`
+  (логін AD), без навігації на `User`. Таблиці `Users` у Postgres немає.
+- **Немає спільних транзакцій.** Операцію, що зачіпає обидві бази, робимо так, щоб її можна було повторити
+  (наприклад, видалення користувача: спершу вимкнути вхід у SQL Server, потім фонове завдання чистить його чати в Postgres).
+- **Імена людей для розшарених чатів** беремо з SQL Server через інтерфейс `IUserDirectory` (Core), а не копіюємо в Postgres.
+  Якщо треба показати автора повідомлення без запиту в основну БД, можна зберігати знімок імені (`AuthorName`)
+  у самому повідомленні.
+
+### 6.3 Хто бачить історію AI
+
+Окрема база **не захищає** від того, що один користувач побачить чужий чат. Захищає бекенд:
+
+1. **Кожен запит до `ChatDbContext` фільтрується за власником.** `UserId` беремо тільки з claims (`sub`),
+   ніколи з тіла запиту чи URL. Доступ до чужого чату — тільки через явне розшарювання (`ChatShare`, `ProjectMember`),
+   і перевіряється в сервісі модуля (як зараз `Chat/Access.cs`).
+2. **Глобальний фільтр EF** (`HasQueryFilter(c => c.OwnerId == currentUser)`) як страховка, щоб забутий `Where`
+   не віддав чужі дані. Доступ до розшареного — окремими запитами з явним обходом фільтра.
+3. **За бажанням — Row-Level Security у Postgres** (друга лінія захисту на рівні самої БД). Вирішимо, коли буде
+   зрозуміло, як бекенд підключається до хмарної БД.
+
+### 6.4 Хмарна БД: вимоги безпеки
+
+Історія AI — це дані компанії (у чатах можуть бути ціни, клієнти, плани), і вони залишають внутрішню мережу.
+Тому:
+
+- **Погодження**: зберігання в хмарі — тільки після згоди відповідальних за інформаційну безпеку (регіон зберігання,
+  провайдер, термін зберігання історії).
+- **Шифрування в дорозі**: `SSL Mode=VerifyFull` у рядку підключення (не `Disable` і не «довіряти будь-якому сертифікату»).
+- **Мережа**: доступ до Postgres дозволений лише з IP сервера порталу (allowlist у провайдера), не «з усього інтернету».
+- **Окремий користувач БД з мінімальними правами** для застосунку: читання/запис таблиць чату; міграції — іншим
+  користувачем, вручну.
+- **Секрети**: рядки підключення з паролем — тільки user-secrets (розробка) і змінні пулу IIS (сервер), не `appsettings.json`.
+- **Резервні копії** й термін зберігання — налаштування провайдера; видалення чату користувачем видаляє його з БД.
+- Шифрування на диску зазвичай дає провайдер. Шифрувати текст повідомлень ще й у застосунку — можливо пізніше,
+  якщо цього вимагатиме політика (тоді в хмарі лежить тільки шифротекст, а ключ — на внутрішньому сервері).
+
+### 6.5 Сутності живуть у своєму модулі
 
 Кожна сутність — **окремий файл у теці `Entities/` свого модуля**, поруч з її конфігурацією EF:
 
 ```
-Modules/Chat/Entities/
-├── Chat.cs
-├── ChatConfiguration.cs       ← IEntityTypeConfiguration<Chat>: таблиця, ключі, індекси, зв'язки
-├── Message.cs
-└── MessageConfiguration.cs
-Core/Data/Entities/
-├── User.cs
-└── UserConfiguration.cs
+Core/Data/
+├── PortalDbContext.cs             ← SQL Server
+├── Migrations/                    ← міграції SQL Server
+└── Entities/
+    ├── User.cs
+    └── UserConfiguration.cs
+Modules/Chat/
+├── Data/
+│   ├── ChatDbContext.cs           ← PostgreSQL (хмара)
+│   └── Migrations/                ← міграції Postgres
+└── Entities/
+    ├── Chat.cs
+    ├── ChatConfiguration.cs       ← IEntityTypeConfiguration<Chat>: таблиця, ключі, індекси
+    ├── Message.cs
+    └── MessageConfiguration.cs
 ```
 
 **Чому не одна загальна тека «всі моделі»:** з часом там опиняються сотні файлів, і вже не видно, якому модулю
 що належить. Коли сутність лежить у модулі, видалення чи перенесення модуля — це одна тека.
 
-`PortalDbContext` сам збирає всі конфігурації з проєкту, тому новий модуль не править контекст:
+Кожен контекст підхоплює **тільки свої** конфігурації: Postgres — з `Modules.Chat`, SQL Server — усі інші.
+Так новий модуль не править контекст, а сутність не потрапить випадково не в ту базу:
 
 ```csharp
 public class PortalDbContext(DbContextOptions<PortalDbContext> options) : DbContext(options)
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // Підхоплює всі IEntityTypeConfiguration<T> з Core і модулів.
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(PortalDbContext).Assembly);
+        // Усі IEntityTypeConfiguration<T> проєкту, крім тих, що належать хмарній БД чату.
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(PortalDbContext).Assembly,
+            t => t.Namespace?.StartsWith(ChatDbContext.EntitiesNamespace) != true);
+    }
+}
+
+public class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(options)
+{
+    public const string EntitiesNamespace = "Plastchim.Api.Modules.Chat.Entities";
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(ChatDbContext).Assembly,
+            t => t.Namespace == EntitiesNamespace);
     }
 }
 ```
 
-Доступ до таблиць — через `db.Set<Chat>()` у сервісі модуля. Можна зробити й `DbSet` у контексті, але тоді
-контекст доведеться правити для кожного модуля.
+Доступ до таблиць — через `db.Set<Chat>()` у сервісі модуля.
 
-### 6.3 Сутність ≠ DTO
+### 6.6 Сутність ≠ DTO
 
 - **Entity** (`Entities/`) — як дані лежать у БД. Назовні через API **не віддається**.
 - **Contract / DTO** (`Contracts/`) — що бачить фронтенд. `record`, тільки потрібні поля.
 - Перетворення пишемо руками (`chat.ToDto()` або проєкція `Select(c => new ChatDto(...))`). AutoMapper не потрібен.
 
-### 6.4 Міграції
+### 6.7 Міграції й розробка
 
-- Зараз — `EnsureCreated()`. Перед переходом на SQL Server: перейти на `dotnet ef migrations` і більше
-  `EnsureCreated` не використовувати.
-- Міграції — в `Core/Data/Migrations/` (одна історія на одну БД).
+- `EnsureCreated()` прибираємо: для кожного контексту — свої міграції
+  (`dotnet ef migrations add Init --context PortalDbContext`, `… --context ChatDbContext`).
+- Міграції **не застосовуються автоматично при старті** на сервері: SQL-скрипт (`dotnet ef migrations script`)
+  переглядаємо й запускаємо вручну. Локально — `dotnet ef database update`.
+- Розробка: локальні SQL Server (Express / Developer) і Postgres (наприклад, у Docker), з тими самими
+  провайдерами, що й на сервері. SQLite не використовуємо: міграції залежать від провайдера, і поведінка відрізняється.
+- Рядки підключення: `ConnectionStrings:Portal` (SQL Server, на внутрішньому сервері — Windows-автентифікація пулу, без пароля)
+  і `ConnectionStrings:Chat` (Postgres, з паролем — тільки в секретах).
 
 ## 7. Core: що там і навіщо
 
@@ -282,9 +353,36 @@ LDAP-вхід, JWT у HttpOnly-cookie, `/api/auth/login|logout|me`. Перено
 2. Секція в `appsettings.json` (без секретів) + `<Name>Options` з валідацією.
 3. `builder.Add<Name>()` і `app.Map<Name>()` у `Program.cs`.
 4. Група маршрутів з `RequireAuthorization(<політика>)`.
-5. Сутності (якщо є) — `Entities/` + `IEntityTypeConfiguration`; міграція.
+5. Сутності (якщо є) — `Entities/` + `IEntityTypeConfiguration` у потрібній БД (розділ 6.1); міграція для свого контексту.
 6. Пункт меню (коли буде `Core/Menu`).
 7. Фронтенд: `app/(portal)/<розділ>/` + `_components/` (як `reports`).
+
+## 9a. Модуль «Звіти» (заготовка)
+
+Код: `backend/Plastchim.Api/Modules/Reports`, фронтенд — `app/(portal)/reports`. Дані — в основній БД (`plastchim_app`).
+
+| Поняття | Таблиця | Хто бачить / змінює |
+|---|---|---|
+| Папка «Особистих» (вкладені) | `report_folders` | тільки власник |
+| Звіт = книга Excel | `reports` | автор; спільний — ще й ті, кому надано |
+| Аркуш = вкладка внизу: свій куб, **макет** і **вигляд** — зведена таблиця або діаграма (`kind`, `chart`) | `report_sheets` | змінює тільки автор |
+| Кому надано: користувач або **відділ** (з AD) | `report_shares` | керує автор |
+| **Фільтри** аркуша — у кожного свої | `report_sheet_states` | кожен — свої |
+
+- Меню: «Звіти → Особисті / Спільні». Особисті — папки, перетягування звітів і папок між ними; спільні — «Надані мені» і «Мої спільні».
+- Звіт лежить **або** в «Особистих», **або** в «Спільних» (`reports.is_shared`), не в обох:
+  «Перенести в спільні / особисті» змінює розділ того самого звіту; «Скопіювати в спільні / особисті» створює
+  **незалежну копію** (аркуші, куби, макети + мої фільтри), без синхронізації з оригіналом.
+  В особисті копіювати може кожен, хто бачить звіт; у спільні — тільки автор. Отримувачі копії не успадковуються.
+- Права перевіряє тільки бекенд (`ReportsService`): чужий звіт — 404, спроба змінити чужу структуру — 403.
+  Користувач — з claim `sub`, відділ — з `users.department`.
+- Діаграми — Apache ECharts (`chart-view.tsx`, каталог типів — `chart-catalog.ts`). Дані ті самі, що в таблиці
+  (той самий запит до куба й `PivotModel`), області макета для діаграми: Рядки → Категорії, Стовпці → Серії,
+  Значення → Показники. Тож аркуш перемикається «таблиця ↔ діаграма» без втрати налаштувань.
+- Видалення папки не губить вміст: підпапки й звіти переходять на рівень вище.
+- Відкриті питання: права «редактор» для інших; адмін бачить усе; папки в «Спільних»; версії структури.
+
+«Чат Бот → Особисті / Спільні» — поки заготовка в меню; спільний доступ до чатів буде своєю логікою (модуль Chat).
 
 ## 10. Перенесення поточного коду
 
@@ -294,7 +392,7 @@ LDAP-вхід, JWT у HttpOnly-cookie, `/api/auth/login|logout|me`. Перено
 |---|---|
 | `Auth/*` | `Core/Auth/*` |
 | `ApiDocs.cs` | `Core/ApiDocs/ApiDocs.cs` |
-| `Data/ChatDbContext.cs` | `Core/Data/PortalDbContext.cs` (перейменування) |
+| `Data/ChatDbContext.cs` (SQLite, усе разом) | `Core/Data/PortalDbContext.cs` (SQL Server: `User`) + `Modules/Chat/Data/ChatDbContext.cs` (Postgres: чати) |
 | `Data/Entities.cs` (`User`, `Roles`) | `Core/Data/Entities/User.cs`, `Core/Access/Roles.cs` |
 | `Data/Entities.cs` (`Project`, `ProjectMember`, `Chat`, `ChatShare`, `Message`) | `Modules/Chat/Entities/*.cs` + конфігурації з `OnModelCreating` |
 | `Chat/*` | `Modules/Chat/*` + `ChatModule.cs` |
@@ -304,12 +402,15 @@ LDAP-вхід, JWT у HttpOnly-cookie, `/api/auth/login|logout|me`. Перено
 
 Порядок: Core → Chat → Ai → Olap. Після кожного кроку — `dotnet build` і перевірка входу, чату й звітів.
 
-⚠️ Перейменування контексту й перенесення сутностей не повинні міняти **імена таблиць** у SQLite (`EnsureCreated`
-уже створив БД). Імена таблиць зафіксуємо явно в конфігураціях (`ToTable("Chats")`), щоб нічого не загубилось.
+⚠️ Зараз усе лежить в одному файлі SQLite. Перехід на дві бази — окремий крок після перенесення тек:
+нові БД створюються міграціями, а наявну історію (якщо її треба зберегти) переносимо одноразовим скриптом
+SQLite → Postgres. Зв'язки чатів із `User` замінюються на `UserId` (логін AD).
 
 ## 11. Відкриті питання
 
 1. Ролі: з груп AD чи з таблиці порталу (або комбінація: AD — хто ти, таблиця — що можеш)?
 2. Меню з бекенду (`/api/menu`) робимо одразу під час перенесення чи пізніше?
-3. Коли переходимо з SQLite на SQL Server для БД порталу (і який сервер / БД)?
-4. `manufplan_2200` / Планування — окреме обговорення (поки не чіпаємо).
+3. SQL Server: який сервер і назва БД порталу? Підключення від облікового запису пулу IIS (Windows-автентифікація)?
+4. Postgres: який провайдер і регіон? Чи є погодження ІБ на зберігання історії AI в хмарі, і скільки її зберігати?
+5. Існуючу історію чатів із SQLite переносимо чи починаємо з чистої бази?
+6. `manufplan_2200` / Планування — окреме обговорення (поки не чіпаємо).

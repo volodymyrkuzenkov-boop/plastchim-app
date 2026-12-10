@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Plastchim.Api.Core.Access;
 
 namespace Plastchim.Api.Auth;
 
@@ -90,6 +91,15 @@ public static class JwtAuthSetup
                             ctx.Token = qs.ToString();
 
                         return Task.CompletedTask;
+                    },
+                    // Токен дійсний, але користувача прибрали зі списку або вимкнули — доступ закрито одразу,
+                    // а не після закінчення строку дії токена (перевірка з кешем на 1 хв).
+                    OnTokenValidated = async ctx =>
+                    {
+                        var login = ctx.Principal?.FindFirstValue(AuthClaims.UserId);
+                        var access = ctx.HttpContext.RequestServices.GetRequiredService<PortalAccess>();
+                        if (login is null || !await access.IsActiveAsync(login, ctx.HttpContext.RequestAborted))
+                            ctx.Fail("Доступ до порталу відкликано");
                     },
                 };
             });

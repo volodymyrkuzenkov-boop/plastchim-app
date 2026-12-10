@@ -1,9 +1,9 @@
-"use client"
+"use client";
 
-import { Suspense } from "react"
-import Link from "next/link"
-import { usePathname } from "next/navigation"
-import { Layers } from "lucide-react"
+import { Suspense } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Layers } from "lucide-react";
 
 import {
   Sidebar,
@@ -20,51 +20,54 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
   SidebarRail,
-} from "@/components/ui/sidebar"
-import { navItems } from "@/lib/nav"
+} from "@/components/ui/sidebar";
+import { activeChildHref, navItems } from "@/lib/nav";
 
 function isActive(pathname: string | null, href: string) {
-  if (!pathname) return false
-  return href === "/" ? pathname === "/" : pathname.startsWith(href)
+  if (!pathname) return false;
+  return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
 function NavMenu({ pathname }: { pathname: string | null }) {
   return (
     <SidebarMenu>
-      {navItems.map((item) => (
-        <SidebarMenuItem key={item.href}>
-          <SidebarMenuButton
-            tooltip={item.title}
-            isActive={item.children ? false : isActive(pathname, item.href)}
-            render={<Link href={item.children?.[0].href ?? item.href} />}
-          >
-            <item.icon />
-            <span>{item.title}</span>
-          </SidebarMenuButton>
+      {navItems.map((item) => {
+        const activeChild = activeChildHref(pathname, item);
+        return (
+          <SidebarMenuItem key={item.href}>
+            <SidebarMenuButton
+              tooltip={item.title}
+              isActive={item.children ? false : isActive(pathname, item.href)}
+              render={<Link href={item.children?.[0].href ?? item.href} />}
+            >
+              <item.icon />
+              <span>{item.title}</span>
+            </SidebarMenuButton>
 
-          {item.children && (
-            <SidebarMenuSub>
-              {item.children.map((child) => (
-                <SidebarMenuSubItem key={child.href}>
-                  <SidebarMenuSubButton
-                    isActive={isActive(pathname, child.href)}
-                    render={<Link href={child.href} />}
-                  >
-                    <child.icon />
-                    <span>{child.title}</span>
-                  </SidebarMenuSubButton>
-                </SidebarMenuSubItem>
-              ))}
-            </SidebarMenuSub>
-          )}
-        </SidebarMenuItem>
-      ))}
+            {item.children && (
+              <SidebarMenuSub>
+                {item.children.map((child) => (
+                  <SidebarMenuSubItem key={child.href}>
+                    <SidebarMenuSubButton
+                      isActive={child.href === activeChild}
+                      render={<Link href={child.href} />}
+                    >
+                      <child.icon />
+                      <span>{child.title}</span>
+                    </SidebarMenuSubButton>
+                  </SidebarMenuSubItem>
+                ))}
+              </SidebarMenuSub>
+            )}
+          </SidebarMenuItem>
+        );
+      })}
     </SidebarMenu>
-  )
+  );
 }
 
 function ActiveNavMenu() {
-  return <NavMenu pathname={usePathname()} />
+  return <NavMenu pathname={usePathname()} />;
 }
 
 export function AppSidebar() {
@@ -107,5 +110,5 @@ export function AppSidebar() {
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
-  )
+  );
 }

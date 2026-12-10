@@ -1,5 +1,5 @@
-import { OlapReport } from "./_components/olap-report"
+import { redirect } from "next/navigation"
 
 export default function ReportsPage() {
-  return <OlapReport />
+  redirect("/reports/personal")
 }

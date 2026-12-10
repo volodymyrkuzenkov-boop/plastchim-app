@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react"
 import { cn } from "cn"
 import {
   Database,
@@ -19,14 +19,18 @@ import {
 
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { chartZoneTitles } from "./chart-catalog"
+import { ChartView } from "./chart-view"
 import { ConnectDialog } from "./connect-dialog"
 import { FieldPanel } from "./field-panel"
 import { FiltersDialog } from "./filters-dialog"
-import { olapApi } from "./olap-api"
+import { olapApi, type OlapConfig } from "./olap-api"
 import { collectParents, isFilterActive, PivotModel } from "./pivot"
 import { PivotTable } from "./pivot-table"
 import { emptyLayout, sourceKey, type Cells, type CubeMeta, type FieldFilter, type Filters, type Layout, type MembersResult, type Source } from "./types"
 import { useLoad } from "./use-load"
+import { ChartBuilderDialog } from "./chart-builder-dialog"
+import { ViewMenu, type SheetView } from "./view-picker"
 
 function ToolButton({ label, onClick, children, active, disabled }: { label: string; onClick?: () => void; children: ReactNode; active?: boolean; disabled?: boolean }) {
   return (
@@ -63,27 +67,81 @@ interface QueryResult {
   error?: string
 }
 
+export interface OlapReportProps {
+  /** Куб, збережений в аркуші звіту (сервер і база — з конфігу бекенду). */
+  initialCube?: string | null
+  /** Макет — спільна структура аркуша. */
+  initialLayout?: Layout
+  /** Фільтри — особисті для кожного користувача. */
+  initialFilters?: Filters
+  /** false — структуру (куб, поля, макет) змінювати не можна: це чужий спільний звіт. Фільтри працюють. */
+  canEditStructure?: boolean
+  /** Що показує аркуш: зведена таблиця або діаграма (спільне, змінює автор). */
+  initialView?: SheetView
+  onViewChange?: (view: SheetView) => void
+  onCubeChange?: (cube: string) => void
+  onLayoutChange?: (layout: Layout) => void
+  onFiltersChange?: (filters: Filters) => void
+}
+
 /** Звіт з OLAP-куба: зведена таблиця + панель полів + фільтри. Джерело — куб SSAS. */
-export function OlapReport() {
-  const [source, setSource] = useState<Source | null>(null)
-  const [draft, setDraft] = useState<Layout>(emptyLayout)
-  const [applied, setApplied] = useState<Layout>(emptyLayout)
+export function OlapReport({
+  initialCube = null,
+  initialLayout = emptyLayout,
+  initialFilters = {},
+  canEditStructure = true,
+  initialView,
+  onViewChange,
+  onCubeChange,
+  onLayoutChange,
+  onFiltersChange,
+}: OlapReportProps = {}) {
+  const [source, setSource] = useState<Source | null>(initialCube ? { server: "", catalog: "", cube: initialCube } : null)
+  const [draft, setDraft] = useState<Layout>(initialLayout)
+  const [applied, setApplied] = useState<Layout>(initialLayout)
   const [defer, setDefer] = useState(false)
-  const [filters, setFilters] = useState<Filters>({})
+  const [filters, setFilters] = useState<Filters>(initialFilters)
+  const [view, setView] = useState<SheetView>(initialView ?? { kind: "pivot", chart: null })
+  const isChart = view.kind === "chart" && !!view.chart
+  const changeView = (next: SheetView) => {
+    setView(next)
+    onViewChange?.(next)
+  }
+
+  // Конструктор «Тип і поля»: зміни застосовуються одразу, «Скасувати» повертає знімок на момент відкриття.
+  const [builder, setBuilder] = useState<{ layout: Layout; view: SheetView } | null>(null)
+  const openBuilder = () => {
+    setBuilder({ layout: draft, view })
+    setPanelOpen(false)
+  }
+  const applyNow = (next: Layout) => {
+    setDraft(next)
+    setApplied(next)
+  }
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [panelOpen, setPanelOpen] = useState(true)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [filtersField, setFiltersField] = useState<string | undefined>()
-  const [connectOpen, setConnectOpen] = useState(true) // одразу пропонуємо підключити куб
+  // Якщо куб ще не підключено — одразу пропонуємо (тільки тому, хто може змінювати структуру).
+  const [connectOpen, setConnectOpen] = useState(!initialCube && canEditStructure)
   const [refreshTick, setRefreshTick] = useState(0)
   const [memberCaptions, setMemberCaptions] = useState<Record<string, string>>({})
   const [result, setResult] = useState<QueryResult | null>(null)
 
   const sKey = sourceKey(source)
+  // Сервер і база для підпису: з вибору куба або з конфігу бекенду (для куба, збереженого у звіті).
+  const cfg = useLoad<OlapConfig>(source && !source.server ? "config" : null, olapApi.config)
+  const where = source ? `${source.server || cfg.data?.server || "…"} · ${source.catalog || cfg.data?.catalog || "…"}` : ""
   const olapMeta = useLoad<CubeMeta>(source ? `meta|${sKey}` : null, () =>
-    source ? olapApi.fields(source.cube, `${source.server} · ${source.catalog}`) : Promise.reject()
+    source ? olapApi.fields(source.cube, where) : Promise.reject()
   )
   const meta: CubeMeta | undefined = olapMeta.data
+
+  // Повідомляємо власника (аркуш звіту) про зміни — він вирішує, що й коли зберегти.
+  const notifyLayout = useEffectEvent((layout: Layout) => onLayoutChange?.(layout))
+  const notifyFilters = useEffectEvent((f: Filters) => onFiltersChange?.(f))
+  useEffect(() => notifyLayout(applied), [applied])
+  useEffect(() => notifyFilters(filters), [filters])
 
   const changeLayout = (next: Layout) => {
     setDraft(next)
@@ -155,6 +213,7 @@ export function OlapReport() {
 
   const connect = (next: Source) => {
     setSource(next)
+    onCubeChange?.(next.cube)
     setDraft(emptyLayout)
     setApplied(emptyLayout)
     setFilters({})
@@ -164,9 +223,75 @@ export function OlapReport() {
     setPanelOpen(true)
   }
 
+  // Вміст аркуша (таблиця / діаграма / підказки) — і на аркуші, і в попередньому перегляді конструктора.
+  const body = (
+    <>
+      {!meta ? (
+            <div className="text-muted-foreground flex h-64 items-center justify-center gap-2 text-sm">
+              {!source ? (
+                canEditStructure ? (
+                  <Button variant="outline" onClick={() => setConnectOpen(true)}>
+                    <Plug /> Підключити куб
+                  </Button>
+                ) : (
+                  "Автор ще не підключив куб до цього аркуша"
+                )
+              ) : olapMeta.loading ? (
+                <>
+                  <LoaderCircle className="size-4 animate-spin" /> Читаю структуру куба…
+                </>
+              ) : (
+                "Немає структури куба"
+              )}
+            </div>
+          ) : applied.values.length === 0 && applied.rows.length + applied.cols.length === 0 && !canEditStructure ? (
+            <div className="text-muted-foreground flex h-64 items-center justify-center text-sm">Автор ще не побудував цей аркуш</div>
+          ) : applied.values.length === 0 && applied.rows.length + applied.cols.length === 0 ? (
+            <div className="text-muted-foreground flex h-64 flex-col items-center justify-center gap-1 text-center text-sm">
+              {isChart ? (
+                <>
+                  <p>Щоб побудувати діаграму, виберіть поля на панелі «Поля діаграми»:</p>
+                  <p>показник (Σ) — в «Показники», вимір — в «Категорії», за потреби ще один — в «Серії».</p>
+                </>
+              ) : (
+                <>
+                  <p>Щоб побудувати звіт, виберіть поля на панелі «Поля зведеної таблиці»:</p>
+                  <p>показник (Σ) — в «Значення», виміри — в «Рядки» чи «Стовпці».</p>
+                </>
+              )}
+            </div>
+          ) : applied.values.length === 0 ? (
+            <div className="text-muted-foreground flex h-64 items-center justify-center text-sm">Додайте хоча б один показник (Σ) в область «{isChart ? "Показники" : "Значення"}»</div>
+          ) : model && isChart ? (
+            <ChartView model={model} meta={meta} config={view.chart!} />
+          ) : model ? (
+            <PivotTable
+              model={model}
+              meta={meta}
+              filters={effectiveFilters}
+              onFilterChange={setFieldFilter}
+              loadMembers={loadMembers}
+              collapsed={collapsed}
+              onToggle={(id) =>
+                setCollapsed((prev) => {
+                  const next = new Set(prev)
+                  if (next.has(id)) next.delete(id)
+                  else next.add(id)
+                  return next
+                })
+              }
+            />
+          ) : (
+            <div className="text-muted-foreground flex h-64 items-center justify-center gap-2 text-sm">
+              <LoaderCircle className="size-4 animate-spin" /> Виконую запит до куба…
+            </div>
+          )}
+    </>
+  )
+
   return (
-    <div className="relative flex h-[calc(100svh-3.5rem)] min-h-0 flex-col overflow-hidden">
-      <div className={cn("flex min-h-0 flex-1 flex-col gap-3 p-4 transition-[padding]", panelOpen && meta && "lg:pr-[356px]")}>
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
+      <div className={cn("flex min-h-0 flex-1 flex-col gap-3 p-4 transition-[padding]", panelOpen && meta && canEditStructure && "lg:pr-[356px]")}>
         {/* Панель інструментів */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="mr-2 flex min-w-0 items-center gap-2">
@@ -174,36 +299,45 @@ export function OlapReport() {
             <div className="min-w-0">
               <h1 className="truncate text-lg leading-tight font-semibold">{source ? source.cube : "Звіт з OLAP-куба"}</h1>
               <p className="text-muted-foreground truncate text-xs">
-                {source ? `${source.server} · ${source.catalog}` : "Куб не підключено"}
+                {source ? where : "Куб не підключено"}
               </p>
             </div>
           </div>
 
-          <Button variant="outline" size="sm" onClick={() => setConnectOpen(true)}>
-            <Plug /> {source ? "Змінити куб" : "Підключити куб"}
-          </Button>
+          {canEditStructure && (
+            <Button variant="outline" size="sm" onClick={() => setConnectOpen(true)}>
+              <Plug /> {source ? "Змінити куб" : "Підключити куб"}
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => openFilters()} disabled={!meta}>
             <Filter /> Фільтри
             {activeCount > 0 && <span className="bg-primary text-primary-foreground ml-1 rounded-full px-1.5 text-[10px] leading-4">{activeCount}</span>}
           </Button>
+          {canEditStructure && <ViewMenu value={view} onChange={changeView} onOpen={openBuilder} disabled={!meta} />}
           {loading && <LoaderCircle className="text-muted-foreground size-4 animate-spin" aria-label="Завантаження" />}
 
           <div className="ml-auto flex items-center gap-1">
-            <ToolButton label="Розгорнути все" onClick={() => setCollapsed(new Set())}>
-              <ListTree />
-            </ToolButton>
-            <ToolButton label="Згорнути все" onClick={() => model && setCollapsed(new Set(collectParents(model.tree)))}>
-              <ListCollapse />
-            </ToolButton>
+            {!isChart && (
+              <>
+                <ToolButton label="Розгорнути все" onClick={() => setCollapsed(new Set())}>
+                  <ListTree />
+                </ToolButton>
+                <ToolButton label="Згорнути все" onClick={() => model && setCollapsed(new Set(collectParents(model.tree)))}>
+                  <ListCollapse />
+                </ToolButton>
+              </>
+            )}
             <ToolButton label="Оновити дані" onClick={() => setRefreshTick((t) => t + 1)} disabled={!source}>
               <RefreshCw />
             </ToolButton>
             <ToolButton label="Експорт в Excel (ще не зроблено)" disabled>
               <FileSpreadsheet />
             </ToolButton>
-            <ToolButton label={panelOpen ? "Сховати поля куба" : "Показати поля куба"} onClick={() => setPanelOpen((o) => !o)} active={panelOpen} disabled={!meta}>
-              {panelOpen ? <PanelRightClose /> : <PanelRightOpen />}
-            </ToolButton>
+            {canEditStructure && (
+              <ToolButton label={panelOpen ? "Сховати поля куба" : "Показати поля куба"} onClick={() => setPanelOpen((o) => !o)} active={panelOpen} disabled={!meta}>
+                {panelOpen ? <PanelRightClose /> : <PanelRightOpen />}
+              </ToolButton>
+            )}
           </div>
         </div>
 
@@ -249,49 +383,7 @@ export function OlapReport() {
         )}
 
         <div className={cn("min-h-0 flex-1 overflow-auto rounded-md border", loading && "opacity-60")}>
-          {!meta ? (
-            <div className="text-muted-foreground flex h-64 items-center justify-center gap-2 text-sm">
-              {!source ? (
-                <Button variant="outline" onClick={() => setConnectOpen(true)}>
-                  <Plug /> Підключити куб
-                </Button>
-              ) : olapMeta.loading ? (
-                <>
-                  <LoaderCircle className="size-4 animate-spin" /> Читаю структуру куба…
-                </>
-              ) : (
-                "Немає структури куба"
-              )}
-            </div>
-          ) : applied.values.length === 0 && applied.rows.length + applied.cols.length === 0 ? (
-            <div className="text-muted-foreground flex h-64 flex-col items-center justify-center gap-1 text-center text-sm">
-              <p>Щоб побудувати звіт, виберіть поля на панелі «Поля зведеної таблиці»:</p>
-              <p>показник (Σ) — в «Значення», виміри — в «Рядки» чи «Стовпці».</p>
-            </div>
-          ) : applied.values.length === 0 ? (
-            <div className="text-muted-foreground flex h-64 items-center justify-center text-sm">Додайте хоча б один показник (Σ) в область «Значення»</div>
-          ) : model ? (
-            <PivotTable
-              model={model}
-              meta={meta}
-              filters={effectiveFilters}
-              onFilterChange={setFieldFilter}
-              loadMembers={loadMembers}
-              collapsed={collapsed}
-              onToggle={(id) =>
-                setCollapsed((prev) => {
-                  const next = new Set(prev)
-                  if (next.has(id)) next.delete(id)
-                  else next.add(id)
-                  return next
-                })
-              }
-            />
-          ) : (
-            <div className="text-muted-foreground flex h-64 items-center justify-center gap-2 text-sm">
-              <LoaderCircle className="size-4 animate-spin" /> Виконую запит до куба…
-            </div>
-          )}
+          {body}
         </div>
 
         {shown?.cells.mdx && (
@@ -302,8 +394,8 @@ export function OlapReport() {
         )}
       </div>
 
-      {/* Панель полів — поверх контенту, справа */}
-      {meta && (
+      {/* Панель полів — поверх контенту, справа (тільки для того, хто змінює структуру) */}
+      {meta && canEditStructure && (
         <div className={cn("absolute inset-y-0 right-0 z-20 transition-transform duration-200", panelOpen ? "translate-x-0" : "pointer-events-none translate-x-full")}>
           <FieldPanel
             key={sKey}
@@ -318,6 +410,8 @@ export function OlapReport() {
             dirty={draft !== applied}
             onUpdate={() => setApplied(draft)}
             onClose={() => setPanelOpen(false)}
+            title={isChart ? "Поля діаграми" : undefined}
+            zoneNames={isChart ? chartZoneTitles : undefined}
           />
         </div>
       )}
@@ -336,7 +430,26 @@ export function OlapReport() {
         />
       )}
 
-      <ConnectDialog key={connectOpen ? "connect-open" : "connect-closed"} open={connectOpen} onOpenChange={setConnectOpen} current={source} onConnect={connect} />
+      {meta && canEditStructure && builder && (
+        <ChartBuilderDialog
+          open
+          view={view}
+          onViewChange={changeView}
+          meta={meta}
+          layout={draft}
+          onLayoutChange={applyNow}
+          preview={body}
+          loading={loading}
+          onCancel={() => {
+            applyNow(builder.layout)
+            if (JSON.stringify(builder.view) !== JSON.stringify(view)) changeView(builder.view)
+            setBuilder(null)
+          }}
+          onDone={() => setBuilder(null)}
+        />
+      )}
+
+      {canEditStructure && <ConnectDialog key={connectOpen ? "connect-open" : "connect-closed"} open={connectOpen} onOpenChange={setConnectOpen} current={source} onConnect={connect} />}
     </div>
   )
 }

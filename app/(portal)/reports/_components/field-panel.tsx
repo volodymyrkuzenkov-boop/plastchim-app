@@ -69,6 +69,9 @@ export function FieldPanel({
   dirty,
   onUpdate,
   onClose,
+  title = "Поля зведеної таблиці",
+  zoneNames,
+  embedded = false,
 }: {
   meta: CubeMeta
   layout: Layout
@@ -78,6 +81,12 @@ export function FieldPanel({
   dirty: boolean
   onUpdate: () => void
   onClose: () => void
+  /** Заголовок панелі (для діаграми — «Поля діаграми»). */
+  title?: string
+  /** Інші назви областей (для діаграми: Категорії / Серії / Показники). */
+  zoneNames?: Partial<Record<Zone, string>>
+  /** Усередині іншого вікна (конструктор аркуша): без заголовка, тіні й «Відкласти оновлення». */
+  embedded?: boolean
 }) {
   const [search, setSearch] = useState("")
   const [dropTarget, setDropTarget] = useState<Zone | null>(null)
@@ -142,9 +151,9 @@ export function FieldPanel({
   }
 
   return (
-    <aside className="bg-background flex h-full w-[340px] flex-col border-l shadow-xl">
-      <div className="flex items-center justify-between border-b px-3 py-2">
-        <h2 className="text-primary text-base font-medium">Поля зведеної таблиці</h2>
+    <aside className={embedded ? "bg-background flex h-full min-h-0 flex-col rounded-md border" : "bg-background flex h-full w-[340px] flex-col border-l shadow-xl"}>
+      <div className={cn("flex items-center justify-between border-b px-3 py-2", embedded && "hidden")}>
+        <h2 className="text-primary text-base font-medium">{title}</h2>
         <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Закрити панель полів">
           <X />
         </Button>
@@ -162,7 +171,7 @@ export function FieldPanel({
         </div>
 
         {/* Список полів куба */}
-        <div className="min-h-32 flex-1 overflow-auto rounded-md border py-1 text-sm">
+        <div className={cn("overflow-auto rounded-md border py-1 text-sm", embedded ? "max-h-[200px] shrink-0" : "min-h-24 flex-1")}>
           {groups.map((g) => {
             const closed = closedGroups.has(g.id) && !search
             const usedCount = g.fields.filter((f) => zoneOf(layout, f.key)).length
@@ -208,7 +217,7 @@ export function FieldPanel({
         <p className="text-muted-foreground text-xs">Перетягніть поля між такими областями:</p>
 
         {/* Області макета 2×2 */}
-        <div className="grid h-72 shrink-0 grid-cols-2 grid-rows-2 gap-2">
+        <div className={cn("grid shrink-0 grid-cols-2 grid-rows-2 gap-2", embedded ? "h-56" : "h-72")}>
           {zones.map((z) => (
             <div
               key={z.key}
@@ -222,7 +231,7 @@ export function FieldPanel({
             >
               <div className="text-muted-foreground flex items-center gap-1.5 border-b px-2 py-1 text-xs font-medium uppercase">
                 {z.icon}
-                {z.title}
+                {zoneNames?.[z.key] ?? z.title}
               </div>
               <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-auto p-1">
                 {layout[z.key].map((f, i, list) => (
@@ -279,7 +288,7 @@ export function FieldPanel({
           ))}
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
+        <div className={cn("flex items-center justify-between gap-2 pt-1", embedded && "hidden")}>
           <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" className="accent-primary" checked={defer} onChange={(e) => onDeferChange(e.target.checked)} />
             Відкласти оновлення макета
