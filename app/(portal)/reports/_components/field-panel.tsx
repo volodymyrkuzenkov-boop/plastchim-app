@@ -171,7 +171,7 @@ export function FieldPanel({
         </div>
 
         {/* Список полів куба */}
-        <div className={cn("overflow-auto rounded-md border py-1 text-sm", embedded ? "max-h-[200px] shrink-0" : "min-h-24 flex-1")}>
+        <div className={cn("overflow-y-auto rounded-md border py-1 text-sm", embedded ? "shrink-0" : "min-h-24 flex-1")} style={embedded ? { maxHeight: 200 } : undefined}>
           {groups.map((g) => {
             const closed = closedGroups.has(g.id) && !search
             const usedCount = g.fields.filter((f) => zoneOf(layout, f.key)).length

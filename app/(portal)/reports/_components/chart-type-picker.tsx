@@ -1,7 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { cn } from "cn"
+import { Check } from "lucide-react"
 
 import { chartCatalog, chartGroups, chartInfo, pivotInfo } from "./chart-catalog"
 import { demoMeta, demoModel } from "./chart-demo"
@@ -30,19 +31,22 @@ export function ChartTypePicker({ value, onChange, compact = false }: { value: S
   const [tab, setTab] = useState(currentTab)
   const tabs = [TABLE_TAB, ...chartGroups]
 
-  const card = (key: string, title: string, hint: string, active: boolean, pick: () => void, sketch: React.ReactNode) => (
+  const card = (key: string, title: string, hint: string, active: boolean, pick: () => void, sketch: ReactNode) => (
     <button
       key={key}
       type="button"
       onClick={pick}
       title={hint}
+      style={{ width: compact ? 150 : 170 }}
       aria-pressed={active}
       className={cn(
-        "hover:border-primary/60 flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors",
+        "hover:border-primary/60 flex shrink-0 flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors",
         active ? "border-primary bg-primary/5 ring-primary/30 ring-2" : "bg-card"
       )}
     >
-      <div className={cn("w-full", compact ? "h-16" : "h-20")}>{sketch}</div>
+      <div className="relative w-full" style={{ height: compact ? 64 : 80 }}>
+        {sketch}
+      </div>
       <span className={cn("truncate text-xs", active && "font-semibold")}>{title}</span>
     </button>
   )
@@ -62,13 +66,17 @@ export function ChartTypePicker({ value, onChange, compact = false }: { value: S
               tab === t ? "border-primary text-foreground font-medium" : "text-muted-foreground hover:text-foreground border-transparent"
             )}
           >
-            {t}
-            {t === currentTab && tab !== t && <span className="bg-primary ml-1.5 inline-block size-1.5 rounded-full align-middle" aria-label="вибрано тут" />}
+            <span className="inline-flex items-center gap-1">
+              {/* Галочка — у цій групі тип, вибраний зараз */}
+              {t === currentTab && <Check className="text-primary" style={{ width: 14, height: 14 }} aria-label="вибраний тип у цій групі" />}
+              {t}
+            </span>
           </button>
         ))}
       </div>
 
-      <div className={cn("grid gap-2", compact ? "grid-cols-3 sm:grid-cols-4 lg:grid-cols-6" : "grid-cols-2 sm:grid-cols-3")}>
+      {/* Плитки в ряд з переносом */}
+      <div className="flex flex-wrap gap-2">
         {tab === TABLE_TAB
           ? card("pivot", pivotInfo.title, pivotInfo.hint, value.kind === "pivot", () => onChange({ kind: "pivot", chart: value.chart }), <PivotSketch />)
           : chartCatalog

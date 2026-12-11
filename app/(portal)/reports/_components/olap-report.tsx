@@ -30,6 +30,7 @@ import { PivotTable } from "./pivot-table"
 import { emptyLayout, sourceKey, type Cells, type CubeMeta, type FieldFilter, type Filters, type Layout, type MembersResult, type Source } from "./types"
 import { useLoad } from "./use-load"
 import { ChartBuilderDialog } from "./chart-builder-dialog"
+import { demoMeta, demoModel } from "./chart-demo"
 import { ViewMenu, type SheetView } from "./view-picker"
 
 function ToolButton({ label, onClick, children, active, disabled }: { label: string; onClick?: () => void; children: ReactNode; active?: boolean; disabled?: boolean }) {
@@ -109,9 +110,10 @@ export function OlapReport({
   }
 
   // Конструктор «Тип і поля»: зміни застосовуються одразу, «Скасувати» повертає знімок на момент відкриття.
-  const [builder, setBuilder] = useState<{ layout: Layout; view: SheetView } | null>(null)
-  const openBuilder = () => {
-    setBuilder({ layout: draft, view })
+  // bg — знімок аркуша на момент відкриття: за вікном нічого не перемальовується, нове з'являється після «Готово».
+  const [builder, setBuilder] = useState<{ layout: Layout; view: SheetView; bg: ReactNode } | null>(null)
+  const openBuilder = (bg: ReactNode) => {
+    setBuilder({ layout: draft, view, bg })
     setPanelOpen(false)
   }
   const applyNow = (next: Layout) => {
@@ -223,6 +225,25 @@ export function OlapReport({
     setPanelOpen(true)
   }
 
+  // Поки не вибрано жодного показника — показуємо вигляд на демо-даних, щоб було видно, що вийде.
+  const demoPreview = (
+    <div className="flex flex-col" style={{ height: "100%", minHeight: 300 }}>
+      <div className="bg-muted text-muted-foreground border-b px-3 py-1.5 text-xs">
+        <b>Демо-дані</b> для наочності.{" "}
+        {isChart
+          ? "Додайте показник (Σ) в «Показники», вимір — в «Категорії», за потреби ще один — в «Серії»."
+          : "Додайте показник (Σ) в «Значення», виміри — в «Рядки» чи «Стовпці»."}
+      </div>
+      <div className="relative min-h-0 flex-1 overflow-auto opacity-80">
+        {isChart ? (
+          <ChartView model={demoModel(view.chart!.type)} meta={demoMeta} config={view.chart!} />
+        ) : (
+          <PivotTable model={demoModel("bar")} meta={demoMeta} filters={{}} onFilterChange={() => {}} loadMembers={async () => ({ members: [], truncated: false })} collapsed={new Set()} onToggle={() => {}} />
+        )}
+      </div>
+    </div>
+  )
+
   // Вміст аркуша (таблиця / діаграма / підказки) — і на аркуші, і в попередньому перегляді конструктора.
   const body = (
     <>
@@ -246,22 +267,8 @@ export function OlapReport({
             </div>
           ) : applied.values.length === 0 && applied.rows.length + applied.cols.length === 0 && !canEditStructure ? (
             <div className="text-muted-foreground flex h-64 items-center justify-center text-sm">Автор ще не побудував цей аркуш</div>
-          ) : applied.values.length === 0 && applied.rows.length + applied.cols.length === 0 ? (
-            <div className="text-muted-foreground flex h-64 flex-col items-center justify-center gap-1 text-center text-sm">
-              {isChart ? (
-                <>
-                  <p>Щоб побудувати діаграму, виберіть поля на панелі «Поля діаграми»:</p>
-                  <p>показник (Σ) — в «Показники», вимір — в «Категорії», за потреби ще один — в «Серії».</p>
-                </>
-              ) : (
-                <>
-                  <p>Щоб побудувати звіт, виберіть поля на панелі «Поля зведеної таблиці»:</p>
-                  <p>показник (Σ) — в «Значення», виміри — в «Рядки» чи «Стовпці».</p>
-                </>
-              )}
-            </div>
           ) : applied.values.length === 0 ? (
-            <div className="text-muted-foreground flex h-64 items-center justify-center text-sm">Додайте хоча б один показник (Σ) в область «{isChart ? "Показники" : "Значення"}»</div>
+            demoPreview
           ) : model && isChart ? (
             <ChartView model={model} meta={meta} config={view.chart!} />
           ) : model ? (
@@ -313,7 +320,7 @@ export function OlapReport({
             <Filter /> Фільтри
             {activeCount > 0 && <span className="bg-primary text-primary-foreground ml-1 rounded-full px-1.5 text-[10px] leading-4">{activeCount}</span>}
           </Button>
-          {canEditStructure && <ViewMenu value={view} onChange={changeView} onOpen={openBuilder} disabled={!meta} />}
+          {canEditStructure && <ViewMenu value={view} onChange={changeView} onOpen={() => openBuilder(body)} disabled={!meta} />}
           {loading && <LoaderCircle className="text-muted-foreground size-4 animate-spin" aria-label="Завантаження" />}
 
           <div className="ml-auto flex items-center gap-1">
@@ -383,7 +390,7 @@ export function OlapReport({
         )}
 
         <div className={cn("min-h-0 flex-1 overflow-auto rounded-md border", loading && "opacity-60")}>
-          {body}
+          {builder ? builder.bg : body}
         </div>
 
         {shown?.cells.mdx && (

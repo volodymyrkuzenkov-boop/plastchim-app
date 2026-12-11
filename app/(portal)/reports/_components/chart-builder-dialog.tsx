@@ -46,7 +46,8 @@ export function ChartBuilderDialog({
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
       {/* DialogContent — grid: явні рядки, щоб нижня частина займала рівно залишок висоти, а не розтягувала вікно */}
-      <DialogContent className="h-[92vh] max-w-[min(1200px,96vw)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4 sm:max-w-[min(1200px,96vw)]">
+      {/* Розміри — inline-стилями: не залежать від порядку класів і від того, чи згенерував їх Tailwind */}
+      <DialogContent className="gap-3 overflow-hidden p-4" style={{ width: "min(1200px, 96vw)", maxWidth: "none", height: "92vh", gridTemplateRows: "auto auto minmax(0, 1fr) auto" }}>
         <DialogHeader>
           <DialogTitle>Тип і поля аркуша</DialogTitle>
           <DialogDescription>Виберіть вигляд, потім додайте показники й виміри — попередній перегляд оновлюється одразу.</DialogDescription>
@@ -54,8 +55,8 @@ export function ChartBuilderDialog({
 
         <ChartTypePicker value={view} onChange={onViewChange} compact />
 
-        <div className="grid min-h-0 gap-3 overflow-auto md:grid-cols-[320px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
-          <div className="h-full min-h-[360px] md:min-h-0">
+        <div className="grid min-h-0 gap-3 overflow-hidden" style={{ gridTemplateColumns: "320px minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr)" }}>
+          <div className="h-full min-h-0 overflow-auto">
             <FieldPanel
               embedded
               meta={meta}
@@ -69,7 +70,7 @@ export function ChartBuilderDialog({
               zoneNames={isChart ? chartZoneTitles : undefined}
             />
           </div>
-          <div className="flex min-h-[320px] flex-col overflow-hidden rounded-md border md:min-h-0">
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-md border">
             <div className="bg-muted/40 flex items-center gap-2 border-b px-3 py-1.5 text-sm">
               <info.icon className="size-4" />
               <span className="font-medium">{info.title}</span>

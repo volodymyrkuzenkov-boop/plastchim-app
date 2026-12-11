@@ -7,6 +7,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
@@ -36,25 +37,28 @@ export function ViewMenu({ value, onChange, onOpen, disabled }: { value: SheetVi
             <Settings2 />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            <DropdownMenuLabel>{chartInfo(chart.type).title}</DropdownMenuLabel>
-            <DropdownMenuCheckboxItem checked={chart.legend !== false} onCheckedChange={(v) => onChange({ kind: "chart", chart: { ...chart, legend: v } })}>
-              Легенда
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem checked={chart.labels === true} onCheckedChange={(v) => onChange({ kind: "chart", chart: { ...chart, labels: v } })}>
-              Підписи значень
-            </DropdownMenuCheckboxItem>
-            {chart.type === "gauge" && (
-              <DropdownMenuItem
-                onClick={() => {
-                  const raw = prompt("Ціль спідометра (число; порожньо — автоматично):", chart.target ? String(chart.target) : "")
-                  if (raw === null) return
-                  const n = Number(raw.replace(/\s/g, "").replace(",", "."))
-                  onChange({ kind: "chart", chart: { ...chart, target: raw.trim() && Number.isFinite(n) && n > 0 ? n : undefined } })
-                }}
-              >
-                Ціль…{chart.target ? ` (${chart.target.toLocaleString("uk-UA")})` : ""}
-              </DropdownMenuItem>
-            )}
+            {/* Base UI: заголовок меню має бути всередині Group */}
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{chartInfo(chart.type).title}</DropdownMenuLabel>
+              <DropdownMenuCheckboxItem checked={chart.legend !== false} onCheckedChange={(v) => onChange({ kind: "chart", chart: { ...chart, legend: v } })}>
+                Легенда
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem checked={chart.labels === true} onCheckedChange={(v) => onChange({ kind: "chart", chart: { ...chart, labels: v } })}>
+                Підписи значень
+              </DropdownMenuCheckboxItem>
+              {chart.type === "gauge" && (
+                <DropdownMenuItem
+                  onClick={() => {
+                    const raw = prompt("Ціль спідометра (число; порожньо — автоматично):", chart.target ? String(chart.target) : "")
+                    if (raw === null) return
+                    const n = Number(raw.replace(/\s/g, "").replace(",", "."))
+                    onChange({ kind: "chart", chart: { ...chart, target: raw.trim() && Number.isFinite(n) && n > 0 ? n : undefined } })
+                  }}
+                >
+                  Ціль…{chart.target ? ` (${chart.target.toLocaleString("uk-UA")})` : ""}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
       )}

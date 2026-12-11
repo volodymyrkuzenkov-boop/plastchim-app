@@ -125,6 +125,11 @@
 4. `IIS AppPool\PlastchimApp` — читання теки й **запис** у `logs\` (лог Node: `logs\node_*.log`).
 5. Брандмауер: відкрити вхідний **8410** (8411 — не відкривати).
 
+### Домен і HTTPS
+
+Адреса `https://plastchim.app` (тільки в мережі заводу), сертифікат Let's Encrypt через win-acme,
+split DNS — покрокова інструкція: `docs/DOMAIN-HTTPS.md`.
+
 ### Оновлення версії
 
 Зупинити сайт → замінити файли → запустити. В API **не видаляти** `plastchim-chat.db`
